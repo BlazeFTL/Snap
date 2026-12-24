@@ -21,24 +21,32 @@ class AdBlock {
   final File dir;
   AdBlock(File d){dir=d;}
 
-  void update(boolean force){new Thread(()->{synchronized(this){
+  List<String> custom(){try{return Files.readAllLines(new File(dir,"lists").toPath());}catch(IOException e){return new ArrayList<>();}}
+  void custom(List<String> l){try{Files.write(new File(dir,"lists").toPath(),l);}catch(IOException e){}}
+  List<String> urls(){List<String> u=new ArrayList<>(Arrays.asList(LISTS));u.addAll(custom());return u;}
+  File file(int i,String u){return new File(dir,(i<LISTS.length?""+i:"c"+Integer.toHexString(u.hashCode()))+".txt");}
+
+  void update(boolean force,Runnable done){new Thread(()->{synchronized(this){
     parse();
     boolean got=false;
-    for(int i=0;i<LISTS.length;i++){
-      File f=new File(dir,i+".txt"),t=new File(dir,i+".tmp");
+    List<String> u=urls();
+    for(int i=0;i<u.size();i++){
+      File f=file(i,u.get(i)),t=new File(f.getPath()+".tmp");
       if(!force&&f.exists()&&System.currentTimeMillis()-f.lastModified()<345600000L)continue;
-      try(InputStream in=new URL(LISTS[i]).openStream()){
+      try(InputStream in=new URL(u.get(i)).openStream()){
         Files.copy(in,t.toPath(),StandardCopyOption.REPLACE_EXISTING);
         if(t.renameTo(f))got=true;
       }catch(IOException e){}
     }
     if(got)parse();
+    if(done!=null)done.run();
   }}).start();}
 
   void parse(){
     Db d=new Db();
-    for(int i=0;i<LISTS.length;i++)
-      try(BufferedReader r=new BufferedReader(new FileReader(new File(dir,i+".txt")))){
+    List<String> u=urls();
+    for(int i=0;i<u.size();i++)
+      try(BufferedReader r=new BufferedReader(new FileReader(file(i,u.get(i))))){
         ArrayDeque<Boolean> st=new ArrayDeque<>();
         for(String l;(l=r.readLine())!=null;){
           l=l.trim();
