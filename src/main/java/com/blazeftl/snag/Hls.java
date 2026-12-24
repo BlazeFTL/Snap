@@ -2,11 +2,14 @@ package com.blazeftl.snag;
 
 import android.app.*;
 import android.content.*;
+import android.media.*;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
 import java.io.*;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.IntConsumer;
@@ -28,7 +31,7 @@ public class Hls extends Service {
     active++;
     new Thread(()->{
       String result="Saved to Downloads";
-      try{run(url,ref,ua,name,p->nm.notify(id,b.setProgress(100,p,false).build()));}
+      try{if(!run(url,ref,ua,name,p->nm.notify(id,b.setProgress(100,p,false).build())))result="Saved without remux";}
       catch(Exception e){result="Failed: "+e.getMessage();}
       String done=result;
       new Handler(Looper.getMainLooper()).post(()->{
@@ -40,7 +43,7 @@ public class Hls extends Service {
     return START_NOT_STICKY;
   }
 
-  void run(String url,String ref,String ua,String name,IntConsumer progress)throws Exception{
+  boolean run(String url,String ref,String ua,String name,IntConsumer progress)throws Exception{
     String t=Media.text(url,ref,ua);
     if(Media.drm(t))throw new IOException("DRM protected");
     if(t.contains("#EXT-X-BYTERANGE"))throw new IOException("Byte-range HLS not supported");
@@ -70,26 +73,105 @@ public class Hls extends Service {
       }
     }
     if(jobs.isEmpty())throw new IOException("No segments");
-    ContentValues cv=new ContentValues();
-    cv.put(MediaStore.MediaColumns.DISPLAY_NAME,name+(mp4?".mp4":".ts"));
-    cv.put(MediaStore.MediaColumns.MIME_TYPE,mp4?"video/mp4":"video/mp2t");
-    cv.put(MediaStore.MediaColumns.IS_PENDING,1);
-    ContentResolver cr=getContentResolver();
-    Uri out=cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,cv);
+    File tmp=File.createTempFile("hls",null,getCacheDir());
     ExecutorService ex=Executors.newFixedThreadPool(6);
-    try(OutputStream o=cr.openOutputStream(out)){
-      ArrayDeque<Future<byte[]>> q=new ArrayDeque<>();
-      int sent=0,last=-1;
-      for(int done=1;done<=jobs.size();done++){
-        while(sent<jobs.size()&&q.size()<8)q.add(ex.submit(jobs.get(sent++)));
-        o.write(q.poll().get());
-        int p=done*100/jobs.size();
-        if(p!=last)progress.accept(last=p);
+    try{
+      try(OutputStream o=new FileOutputStream(tmp)){
+        ArrayDeque<Future<byte[]>> q=new ArrayDeque<>();
+        int sent=0,last=-1;
+        for(int done=1;done<=jobs.size();done++){
+          while(sent<jobs.size()&&q.size()<8)q.add(ex.submit(jobs.get(sent++)));
+          byte[] data=q.poll().get();
+          int off=mp4?0:sync(data);
+          o.write(data,off,data.length-off);
+          int p=done*100/jobs.size();
+          if(p!=last)progress.accept(last=p);
+        }
+      }
+      return publish(tmp,name,mp4);
+    }finally{ex.shutdownNow();tmp.delete();}
+  }
+
+  static int sync(byte[] d){
+    for(int i=0;i<65536&&i+376<d.length;i++)if(d[i]==0x47&&d[i+188]==0x47&&d[i+376]==0x47)return i;
+    return 0;
+  }
+
+  Uri create(String file,String mime){
+    ContentValues cv=new ContentValues();
+    cv.put(MediaStore.MediaColumns.DISPLAY_NAME,file);
+    cv.put(MediaStore.MediaColumns.MIME_TYPE,mime);
+    cv.put(MediaStore.MediaColumns.IS_PENDING,1);
+    return getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,cv);
+  }
+
+  boolean publish(File tmp,String name,boolean fmp4)throws Exception{
+    ContentResolver cr=getContentResolver();
+    Uri out=create(name+".mp4","video/mp4");
+    boolean muxed=true;
+    try{
+      try(ParcelFileDescriptor fd=cr.openFileDescriptor(out,"rw")){remux(tmp,fd.getFileDescriptor());}
+      catch(Exception e){
+        muxed=false;
+        cr.delete(out,null,null);
+        out=create(name+(fmp4?".mp4":".ts"),fmp4?"video/mp4":"video/mp2t");
+        try(OutputStream o=cr.openOutputStream(out)){Files.copy(tmp.toPath(),o);}
       }
     }catch(Exception e){cr.delete(out,null,null);throw e;}
-    finally{ex.shutdownNow();}
-    cv.clear();cv.put(MediaStore.MediaColumns.IS_PENDING,0);
+    ContentValues cv=new ContentValues();
+    cv.put(MediaStore.MediaColumns.IS_PENDING,0);
     cr.update(out,cv,null,null);
+    return muxed;
+  }
+
+  static final int[] RATES={96000,88200,64000,48000,44100,32000,24000,22050,16000,12000,11025,8000,7350,44100,44100,44100};
+
+  static void remux(File in,FileDescriptor out)throws Exception{
+    MediaExtractor ex=new MediaExtractor();
+    MediaMuxer mx=null;
+    try{
+      ex.setDataSource(in.getPath());
+      mx=new MediaMuxer(out,MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+      int n=ex.getTrackCount();
+      int[] map=new int[n];
+      boolean[] audio=new boolean[n];
+      for(int i=0;i<n;i++){
+        MediaFormat f=ex.getTrackFormat(i);
+        String mime=f.getString(MediaFormat.KEY_MIME);
+        audio[i]=mime.startsWith("audio/");
+        if(!audio[i]&&!mime.startsWith("video/"))continue;
+        if(audio[i])f.setInteger(MediaFormat.KEY_IS_ADTS,0);
+        map[i]=mx.addTrack(f);
+        ex.selectTrack(i);
+      }
+      mx.start();
+      ByteBuffer buf=ByteBuffer.allocate(8<<20);
+      MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();
+      long base=-1;
+      for(int size;(size=ex.readSampleData(buf,0))>=0;ex.advance()){
+        int i=ex.getSampleTrackIndex();
+        if(base<0)base=ex.getSampleTime();
+        long t=Math.max(0,ex.getSampleTime()-base);
+        int flags=(ex.getSampleFlags()&MediaExtractor.SAMPLE_FLAG_SYNC)!=0?MediaCodec.BUFFER_FLAG_KEY_FRAME:0;
+        if(audio[i]&&size>7&&(buf.get(0)&0xff)==0xff&&(buf.get(1)&0xf6)==0xf0){
+          for(int p=0,k=0;p+7<=size;k++){
+            int head=(buf.get(p+1)&1)==1?7:9;
+            int len=((buf.get(p+3)&3)<<11)|((buf.get(p+4)&255)<<3)|((buf.get(p+5)&255)>>5);
+            if(len<=head||p+len>size)break;
+            info.set(p+head,len-head,t+k*1024000000L/RATES[(buf.get(p+2)>>2)&15],flags);
+            mx.writeSampleData(map[i],buf,info);
+            p+=len;
+          }
+        }else{
+          info.set(0,size,t,flags);
+          mx.writeSampleData(map[i],buf,info);
+        }
+      }
+      mx.stop();
+    }finally{
+      ex.release();
+      if(mx!=null)mx.release();
+    }
   }
 
   static byte[] fetch(String u,String ref,String ua)throws IOException{

@@ -13,6 +13,9 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.webkit.*;
 import android.widget.*;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import java.io.InputStream;
 import java.io.ByteArrayInputStream;
 import java.util.*;
 
@@ -23,11 +26,23 @@ public class Main extends Activity {
   final List<Tab> tabs=new ArrayList<>();
   final Handler h=new Handler(Looper.getMainLooper());
   Tab cur;WebView trap;FrameLayout host;EditText bar;TextView count,dl;ProgressBar prog;AdBlock ads;SharedPreferences sp;boolean asking;
+  final String bridge="_s"+Long.toHexString(new Random().nextLong());
+  String startJs="";
 
   protected void onCreate(Bundle state){
     super.onCreate(state);
     sp=getSharedPreferences("p",0);
     ads=new AdBlock(getFilesDir());ads.update(false);
+    try(InputStream in=getAssets().open("scriptlets.js")){
+      Scanner sc=new Scanner(in,"UTF-8").useDelimiter("\\A");
+      startJs="(()=>{const B=window."+bridge+",h=location.hostname;if(!B||!h)return;const P=JSON.parse,T=setTimeout.bind(window),d=P(B.page(h));\n"
+        +sc.next()+"\nif(d.s.length)snagRun(d.s);"
+        +"const sh=new CSSStyleSheet(),add=a=>{for(const s of a){const i=s.indexOf(':style(');try{sh.insertRule(i<0?s+'{display:none!important}':s.slice(0,i)+'{'+s.slice(i+7,-1)+'}',sh.cssRules.length)}catch(e){}}},"
+        +"use=()=>{if(!document.adoptedStyleSheets.includes(sh))document.adoptedStyleSheets=[...document.adoptedStyleSheets,sh]};add(d.c);use();if(!d.g)return;"
+        +"const seen=new Set();let timer=0;const scan=()=>{timer=0;const t=[],chk=x=>{if(!seen.has(x)){seen.add(x);t.push(x)}};"
+        +"for(const e of document.querySelectorAll('[id],[class]')){if(e.id)chk('#'+e.id);for(const c of e.classList)chk('.'+c)}if(t.length)add(P(B.generic(h,JSON.stringify(t))));use()};"
+        +"new MutationObserver(()=>{if(!timer)timer=T(scan,300)}).observe(document,{childList:true,subtree:true})})()";
+    }catch(java.io.IOException e){}
     getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
     getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);
@@ -77,6 +92,12 @@ public class Main extends Activity {
     String ua=s.getUserAgentString().replace("; wv","");
     s.setUserAgentString(ua);
     CookieManager.getInstance().setAcceptThirdPartyCookies(w,true);
+    w.addJavascriptInterface(new Object(){
+      @JavascriptInterface public String page(String host){return ads.page(host);}
+      @JavascriptInterface public String generic(String host,String tokens){return ads.generic(host,tokens);}
+    },bridge);
+    boolean early=WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
+    if(early)WebViewCompat.addDocumentStartJavaScript(w,startJs,Collections.singleton("*"));
     w.setDownloadListener((u,agent,cd,mime,len)->{
       if(!u.startsWith("http"))return;
       String name=URLUtil.guessFileName(u,cd,mime);
@@ -98,16 +119,12 @@ public class Main extends Activity {
         if(u.startsWith("file:"))return false;
         if(!u.startsWith("http")){popup(u);return true;}
         if(!r.isForMainFrame()||has("allow",AdBlock.site(u)))return false;
-        if(has("block",AdBlock.site(u))||ads.blocks(u,t.url,true)){toast("Blocked: "+AdBlock.host(u));return true;}
+        if(blocked(u)||ads.blocks(u,t.url,true)){toast("Blocked: "+AdBlock.host(u));return true;}
         if(r.isRedirect()||r.hasGesture()||t.url.startsWith("file:")||AdBlock.site(u).equals(AdBlock.site(t.url)))return false;
         popup(u);return true;
       }
-      public void onPageStarted(WebView v,String u,android.graphics.Bitmap icon){t.url=u;t.media.clear();showUrl(t);}
+      public void onPageStarted(WebView v,String u,android.graphics.Bitmap icon){t.url=u;t.media.clear();showUrl(t);if(!early)v.evaluateJavascript(startJs,null);}
       public void doUpdateVisitedHistory(WebView v,String u,boolean reload){t.url=u;showUrl(t);}
-      public void onPageFinished(WebView v,String u){
-        String c=ads.css(AdBlock.host(u));
-        if(!c.isEmpty())v.evaluateJavascript("(()=>{var s=document.createElement('style');document.head.appendChild(s);for(const q of "+c+")try{s.sheet.insertRule(q+'{display:none!important}')}catch(e){}})()",null);
-      }
     });
     w.setWebChromeClient(new WebChromeClient(){
       public void onProgressChanged(WebView v,int p){
@@ -152,18 +169,19 @@ public class Main extends Activity {
   boolean has(String k,String v){return get(k).contains(v);}
   void save(String k,String v){Set<String> s=get(k);s.add(v);sp.edit().putStringSet(k,s).apply();}
 
+  boolean blocked(String u){return has("block",AdBlock.name(u))||has("block",AdBlock.site(u));}
   void popup(String u){
-    String site=AdBlock.site(u),key=site.isEmpty()?u.split(":")[0]:site;
-    if(has("block",key))return;
+    String site=AdBlock.site(u),name=AdBlock.name(u),key=site.isEmpty()?name:site;
+    if(blocked(u))return;
     if(has("allow",key)||u.startsWith("http")&&site.equals(AdBlock.site(cur.url))){open(u);return;}
     if(ads.blocks(u,cur.url,true)){toast("Blocked popup: "+key);return;}
     if(asking||isFinishing())return;
     asking=true;
     Dialog d=new Dialog(this);LinearLayout p=panel("Popup blocked");
     p.addView(text(u.length()>90?u.substring(0,90)+"…":u,13));
+    row(p,"Always block "+name,()->{d.dismiss();save("block",name);});
     row(p,"Block",d::dismiss);
     row(p,"Allow once",()->{d.dismiss();open(u);});
-    row(p,"Always block "+key,()->{d.dismiss();save("block",key);});
     row(p,"Always allow "+key,()->{d.dismiss();save("allow",key);open(u);});
     d.setOnDismissListener(x->asking=false);
     show(d,p);

@@ -1,7 +1,7 @@
 package com.blazeftl.snag;
 
 import android.net.Uri;
-import org.json.JSONArray;
+import org.json.*;
 import java.io.*;
 import java.net.URL;
 import java.nio.file.*;
@@ -14,8 +14,8 @@ class AdBlock {
   static class Rule{String pat;Pattern re;int party;boolean popup;String[] domains;}
   static class Db{
     final Map<String,List<Rule>> block=new HashMap<>(),allow=new HashMap<>();
-    final Map<String,List<String>> css=new HashMap<>();
-    final Set<String> uncss=new HashSet<>();
+    final Map<String,List<String>> css=new HashMap<>(),js=new HashMap<>(),un=new HashMap<>(),gen=new HashMap<>();
+    final Set<String> high=new LinkedHashSet<>(),ehide=new HashSet<>(),ghide=new HashSet<>();
   }
   volatile Db db=new Db();
   final File dir;
@@ -39,7 +39,14 @@ class AdBlock {
     Db d=new Db();
     for(int i=0;i<LISTS.length;i++)
       try(BufferedReader r=new BufferedReader(new FileReader(new File(dir,i+".txt")))){
-        for(String l;(l=r.readLine())!=null;)add(d,l.trim());
+        ArrayDeque<Boolean> st=new ArrayDeque<>();
+        for(String l;(l=r.readLine())!=null;){
+          l=l.trim();
+          if(l.startsWith("!#if "))st.push(env(l.substring(5)));
+          else if(l.equals("!#else")){if(!st.isEmpty())st.push(!st.pop());}
+          else if(l.equals("!#endif"))st.poll();
+          else if(!st.contains(false))add(d,l);
+        }
       }catch(IOException e){}
     db=d;
   }
@@ -50,19 +57,28 @@ class AdBlock {
     boolean un=x>=0;
     if(!un)x=l.indexOf("##");
     if(x>=0){
-      if(x==0)return;
       String sel=l.substring(x+(un?3:2));
-      if(sel.startsWith("+js")||sel.startsWith("^")||sel.contains("{")||sel.matches(".*:(has-text|style|matches|upward|xpath|remove|min-text|others|watch-attr)[-(].*"))return;
-      for(String h:l.substring(0,x).split(",")){
-        if(h.startsWith("~"))continue;
-        if(un)d.uncss.add(h+"#"+sel);
-        else d.css.computeIfAbsent(h,k->new ArrayList<>()).add(sel);
+      boolean js=sel.startsWith("+js(");
+      if(sel.startsWith("^")||!js&&(sel.contains("{")&&!sel.contains(":style(")||sel.matches(".*:(has-text|matches-[a-z-]+|upward|xpath|remove|min-text|others|watch-attr)\\(.*")))return;
+      boolean positive=false;
+      if(x>0)for(String h:l.substring(0,x).split(",")){
+        boolean not=h.startsWith("~");
+        if(not)h=h.substring(1);else positive=true;
+        put(un||not?d.un:js?d.js:d.css,h,sel);
+      }
+      if(!positive){
+        Matcher m=SIMPLE.matcher(sel);
+        if(un){if(x==0)put(d.un,"*",sel);}
+        else if(js)put(d.js,"*",sel);
+        else if(m.find())put(d.gen,m.group(),sel);
+        else d.high.add(sel);
       }
       return;
     }
     boolean allow=l.startsWith("@@");
     if(allow)l=l.substring(2);
     Rule r=new Rule();
+    int hide=0;
     int o=l.lastIndexOf('$');
     if(o>=0){
       for(String s:l.substring(o+1).split(",")){
@@ -70,9 +86,14 @@ class AdBlock {
         else if(s.equals("first-party")||s.equals("1p")||s.equals("~third-party")||s.equals("~3p"))r.party=1;
         else if(s.equals("popup"))r.popup=true;
         else if(s.startsWith("domain=")||s.startsWith("from="))r.domains=s.substring(s.indexOf('=')+1).split("\\|");
+        else if(allow&&s.matches("elemhide|ehide|generichide|ghide"))hide=s.startsWith("e")?2:1;
         else if(!s.matches("script|image|xmlhttprequest|xhr|subdocument|frame|stylesheet|css|media|object|other|ping|websocket|font|all|important|doc|document"))return;
       }
       l=l.substring(0,o);
+    }
+    if(hide>0){
+      if(l.startsWith("||"))(hide==2?d.ehide:d.ghide).add(l.substring(2).split("[\\^/:?*]")[0]);
+      return;
     }
     if(l.length()>1&&l.startsWith("/")&&l.endsWith("/"))return;
     String s=l.toLowerCase(),key=null;
@@ -153,12 +174,91 @@ class AdBlock {
   }
   boolean blocks(String u,String page,boolean pop){Db d=db;u=u.toLowerCase();return hit(d.block,u,page,pop)&&!hit(d.allow,u,page,pop);}
 
-  String css(String h){
-    Db d=db;List<String> out=new ArrayList<>();
-    for(String x=h;x.indexOf('.')>0;x=x.substring(x.indexOf('.')+1)){
-      List<String> l=d.css.get(x);
-      if(l!=null)for(String s:l)if(!d.uncss.contains(x+"#"+s))out.add(s);
+  static final Pattern SIMPLE=Pattern.compile("^[.#][\\w-]+");
+  static void put(Map<String,List<String>> m,String k,String v){m.computeIfAbsent(k,x->new ArrayList<>()).add(v);}
+  static boolean env(String e){
+    for(String or:e.split("\\|\\|")){
+      boolean all=true;
+      for(String t:or.split("&&")){
+        t=t.replaceAll("[()\\s]","");
+        boolean not=t.startsWith("!");
+        if(not)t=t.substring(1);
+        all&=(t.equals("env_chromium")||t.equals("env_mobile"))!=not;
+      }
+      if(all)return true;
     }
-    return out.isEmpty()?"":new JSONArray(out).toString();
+    return false;
+  }
+  static String name(String u){
+    String s=site(u);
+    if(s.isEmpty())return u.split(":")[0];
+    return s.matches("[\\d.]+")?s:s.split("\\.")[0];
+  }
+  static List<String> keys(String h){
+    String[] p=h.split("\\.");
+    int n=p.length,t=n>2&&p[n-1].length()==2&&p[n-2].length()<=3?2:1;
+    String ps=String.join(".",Arrays.copyOfRange(p,Math.max(0,n-t),n));
+    List<String> k=new ArrayList<>();
+    k.add("*");
+    for(String x=h;x.length()>ps.length();x=x.substring(x.indexOf('.')+1)){
+      k.add(x);k.add(x.substring(0,x.length()-ps.length())+"*");
+      if(x.indexOf('.')<0)break;
+    }
+    return k;
+  }
+  static Set<String> gather(Map<String,List<String>> m,List<String> keys){
+    Set<String> out=new LinkedHashSet<>();
+    for(String k:keys){List<String> l=m.get(k);if(l!=null)out.addAll(l);}
+    return out;
+  }
+  static List<String> args(String s){
+    List<String> out=new ArrayList<>();
+    int n=s.length(),i=0;
+    while(i<=n){
+      while(i<n&&s.charAt(i)==' ')i++;
+      if(i<n&&"'\"`".indexOf(s.charAt(i))>=0){
+        char q=s.charAt(i);
+        int e=s.indexOf(q,i+1);
+        while(e>0&&s.charAt(e-1)=='\\')e=s.indexOf(q,e+1);
+        int c=e+1;
+        while(e>0&&c<n&&s.charAt(c)==' ')c++;
+        if(e>0&&(c>=n||s.charAt(c)==',')){
+          out.add(s.substring(i+1,e).replace("\\"+q,""+q));i=c+1;continue;
+        }
+      }
+      StringBuilder b=new StringBuilder();
+      while(i<n&&s.charAt(i)!=','){
+        if(s.charAt(i)=='\\'&&i+1<n&&s.charAt(i+1)==',')i++;
+        b.append(s.charAt(i++));
+      }
+      out.add(b.toString().trim());i++;
+    }
+    return out;
+  }
+
+  String page(String h){
+    Db d=db;
+    List<String> k=keys(h);
+    Set<String> off=gather(d.un,k),css=gather(d.css,k),js=gather(d.js,k);
+    boolean ehide=!Collections.disjoint(d.ehide,k),generic=!ehide&&Collections.disjoint(d.ghide,k);
+    if(generic)css.addAll(d.high);
+    if(ehide)css.clear();
+    css.removeAll(off);js.removeAll(off);
+    if(off.contains("+js()"))js.clear();
+    JSONArray calls=new JSONArray();
+    for(String x:js)if(x.endsWith(")"))calls.put(new JSONArray(args(x.substring(4,x.length()-1))));
+    try{return new JSONObject().put("s",calls).put("c",new JSONArray(css)).put("g",generic).toString();}
+    catch(JSONException e){return "{\"s\":[],\"c\":[]}";}
+  }
+  String generic(String h,String tokens){
+    Db d=db;
+    try{
+      JSONArray t=new JSONArray(tokens);
+      List<String> k=new ArrayList<>();
+      for(int i=0;i<t.length();i++)k.add(t.getString(i));
+      Set<String> out=gather(d.gen,k);
+      out.removeAll(gather(d.un,keys(h)));
+      return new JSONArray(out).toString();
+    }catch(JSONException e){return "[]";}
   }
 }
