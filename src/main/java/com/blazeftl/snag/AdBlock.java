@@ -16,8 +16,10 @@ class AdBlock {
     final Map<String,List<Rule>> block=new HashMap<>(),allow=new HashMap<>();
     final Map<String,List<String>> css=new HashMap<>(),js=new HashMap<>(),un=new HashMap<>(),gen=new HashMap<>();
     final Set<String> high=new LinkedHashSet<>(),ehide=new HashSet<>(),ghide=new HashSet<>();
+    final Map<String,int[]> stats=new HashMap<>();
   }
   volatile Db db=new Db();
+  volatile boolean enabled=true;
   final File dir;
   AdBlock(File d){dir=d;}
 
@@ -48,17 +50,23 @@ class AdBlock {
     for(int i=0;i<u.size();i++)
       try(BufferedReader r=new BufferedReader(new FileReader(file(i,u.get(i))))){
         ArrayDeque<Boolean> st=new ArrayDeque<>();
+        int[] n=new int[2];
         for(String l;(l=r.readLine())!=null;){
           l=l.trim();
           if(l.startsWith("!#if "))st.push(env(l.substring(5)));
           else if(l.equals("!#else")){if(!st.isEmpty())st.push(!st.pop());}
           else if(l.equals("!#endif"))st.poll();
-          else if(!st.contains(false))add(d,l);
+          else if(!st.contains(false)){
+            add(d,l);
+            if(!l.isEmpty()&&!l.startsWith("!")&&!l.startsWith("[")&&!l.startsWith("# ")){n[0]++;if(DOMAIN.matcher(l).matches())n[1]++;}
+          }
         }
+        d.stats.put(u.get(i),n);
       }catch(IOException e){}
     db=d;
   }
 
+  static final Pattern DOMAIN=Pattern.compile("\\|\\|[A-Za-z0-9.-]+\\^(\\$.*)?");
   static void add(Db d,String l){
     if(l.isEmpty()||l.startsWith("!")||l.startsWith("[")||l.startsWith("# ")||l.contains("#?#")||l.contains("#$#"))return;
     int x=l.indexOf("#@#");
@@ -180,7 +188,7 @@ class AdBlock {
     }
     return false;
   }
-  boolean blocks(String u,String page,boolean pop){Db d=db;u=u.toLowerCase();return hit(d.block,u,page,pop)&&!hit(d.allow,u,page,pop);}
+  boolean blocks(String u,String page,boolean pop){if(!enabled)return false;Db d=db;u=u.toLowerCase();return hit(d.block,u,page,pop)&&!hit(d.allow,u,page,pop);}
 
   static final Pattern SIMPLE=Pattern.compile("^[.#][\\w-]+");
   static void put(Map<String,List<String>> m,String k,String v){m.computeIfAbsent(k,x->new ArrayList<>()).add(v);}
@@ -245,6 +253,7 @@ class AdBlock {
   }
 
   String page(String h){
+    if(!enabled)return "{\"s\":[],\"c\":[],\"g\":false}";
     Db d=db;
     List<String> k=keys(h);
     Set<String> off=gather(d.un,k),css=gather(d.css,k),js=gather(d.js,k);
@@ -259,6 +268,7 @@ class AdBlock {
     catch(JSONException e){return "{\"s\":[],\"c\":[]}";}
   }
   String generic(String h,String tokens){
+    if(!enabled)return "[]";
     Db d=db;
     try{
       JSONArray t=new JSONArray(tokens);
