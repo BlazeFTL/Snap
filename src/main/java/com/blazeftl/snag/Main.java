@@ -2,11 +2,15 @@ package com.blazeftl.snag;
 
 import android.app.*;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.drawable.*;
 import android.net.Uri;
 import android.os.*;
+import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.*;
 import android.view.animation.OvershootInterpolator;
@@ -27,24 +31,26 @@ public class Main extends Activity {
   static class Tab{WebView w;volatile String url=HOME;final Media media=new Media();}
   final List<Tab> tabs=new ArrayList<>();
   final Handler h=new Handler(Looper.getMainLooper());
-  Tab cur;WebView trap;FrameLayout host;EditText bar;TextView count,badge;FrameLayout dl;Wave prog;int found;final Pages pages=new Pages(this);AdBlock ads;SharedPreferences sp;boolean asking;
+  Tab cur;WebView trap;FrameLayout host;EditText bar;TextView count,badge;FrameLayout dl;Wave prog;int found;final Pages pages=new Pages(this);AdBlock ads;SharedPreferences sp;boolean asking;Runnable resumed;Dialog lists;
   final String bridge="_s"+Long.toHexString(new Random().nextLong());
   String startJs="";
 
   protected void onCreate(Bundle state){
     super.onCreate(state);
     sp=getSharedPreferences("p",0);
-    ads=new AdBlock(getFilesDir());ads.enabled=sp.getBoolean("adblock",true);ads.update(false,null);
+    ads=new AdBlock(getFilesDir());ads.enabled=sp.getBoolean("adblock",true);ads.update(false);
     Task.load(this);
     try(InputStream in=getAssets().open("scriptlets.js")){
       Scanner sc=new Scanner(in,"UTF-8").useDelimiter("\\A");
       startJs="(()=>{const B=window."+bridge+",h=location.hostname;if(!B||!h)return;const P=JSON.parse,T=setTimeout.bind(window),d=P(B.page(h));\n"
         +sc.next()+"\nif(d.s.length)snagRun(d.s);"
         +"const sh=new CSSStyleSheet(),add=a=>{for(const s of a){const i=s.indexOf(':style(');try{sh.insertRule(i<0?s+'{display:none!important}':s.slice(0,i)+'{'+s.slice(i+7,-1)+'}',sh.cssRules.length)}catch(e){}}},"
-        +"use=()=>{if(!document.adoptedStyleSheets.includes(sh))document.adoptedStyleSheets=[...document.adoptedStyleSheets,sh]};add(d.c);use();if(!d.g)return;"
-        +"const seen=new Set();let timer=0;const scan=()=>{timer=0;const t=[],chk=x=>{if(!seen.has(x)){seen.add(x);t.push(x)}};"
-        +"for(const e of document.querySelectorAll('[id],[class]')){if(e.id)chk('#'+e.id);for(const c of e.classList)chk('.'+c)}if(t.length)add(P(B.generic(h,JSON.stringify(t))));use()};"
-        +"new MutationObserver(()=>{if(!timer)timer=T(scan,300)}).observe(document,{childList:true,subtree:true})})()";
+        +"use=()=>{if(!document.adoptedStyleSheets.includes(sh))document.adoptedStyleSheets=[...document.adoptedStyleSheets,sh]};add(d.c);for(const g of d.h){try{sh.insertRule(g.join(',')+'{display:none!important}',sh.cssRules.length)}catch(e){add(g)}}use();if(!d.g)return;"
+        +"const seen=new Set(),deep=new Set(),flat=new Set();let timer=0;const scan=()=>{timer=0;const t=[],chk=x=>{if(!seen.has(x)){seen.add(x);t.push(x)}},"
+        +"one=e=>{if(e.id)chk('#'+e.id);if(e.classList)for(const c of e.classList)chk('.'+c)};for(const r of deep){one(r);for(const e of r.querySelectorAll('[id],[class]'))one(e)}"
+        +"for(const e of flat)one(e);deep.clear();flat.clear();if(t.length)add(P(B.generic(h,JSON.stringify(t))));use()},queue=()=>{if(!timer)timer=T(scan,300)};"
+        +"new MutationObserver(m=>{for(const x of m){if(x.type==='attributes')flat.add(x.target);else for(const n of x.addedNodes)if(n.nodeType===1)deep.add(n)}if(deep.size||flat.size)queue()})"
+        +".observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['id','class']});if(document.documentElement){deep.add(document.documentElement);queue()}})()";
     }catch(java.io.IOException e){}
     getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
     getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
@@ -57,6 +63,7 @@ public class Main extends Activity {
     bar.setOnEditorActionListener((v,x,e)->{go(v.getText().toString());return true;});
     top.addView(ibtn(R.drawable.ic_home,INK,()->cur.w.loadUrl(HOME)));
     top.addView(bar,new LinearLayout.LayoutParams(0,dp(48),1));
+    ImageView plus=ibtn(R.drawable.ic_add,INK,()->newTab(HOME));plus.setContentDescription("New tab");top.addView(plus);
     count=text("1",12);count.setGravity(Gravity.CENTER);count.setTypeface(null,1);
     GradientDrawable sq=fill(0,6);sq.setStroke(dp(2),INK);count.setBackground(new InsetDrawable(sq,dp(12)));
     count.setOnClickListener(v->tabPage());top.addView(count,dp(48),dp(48));
@@ -72,10 +79,11 @@ public class Main extends Activity {
     dl.addView(badge,new FrameLayout.LayoutParams(-2,dp(24),Gravity.TOP|Gravity.END));
     FrameLayout.LayoutParams f=new FrameLayout.LayoutParams(dp(72),dp(72),Gravity.BOTTOM|Gravity.END);
     f.setMargins(0,0,dp(12),dp(20));mid.addView(dl,f);
-    root.addView(top);root.addView(prog,-1,dp(10));root.addView(mid,new LinearLayout.LayoutParams(-1,0,1));
+    root.addView(top);root.addView(prog,-1,dp(10));root.addView(status(false,null));root.addView(mid,new LinearLayout.LayoutParams(-1,0,1));
     setContentView(root);
     requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},1);
     newTab(HOME);
+    if(!sp.getBoolean("setup",false))setup();
     for(Task t:Task.ALL)if(t.state==Task.QUEUED){Downloader.send(this,"pump");break;}
     if(getIntent().getBooleanExtra("downloads",false))pages.downloads();
   }
@@ -112,7 +120,7 @@ public class Main extends Activity {
     found=n;
     h.postDelayed(this,1000);
   }};
-  protected void onResume(){super.onResume();h.post(tick);}
+  protected void onResume(){super.onResume();h.post(tick);if(resumed!=null)resumed.run();}
   protected void onPause(){super.onPause();h.removeCallbacks(tick);}
 
   void newTab(String url){
@@ -180,7 +188,7 @@ public class Main extends Activity {
         return true;
       }
     });
-    tabs.add(t);select(t);w.loadUrl(url);
+    tabs.add(tabs.indexOf(cur)+1,t);select(t);w.loadUrl(url);
   }
 
   void showUrl(Tab t){if(t==cur&&!bar.hasFocus())bar.setText(t.url.equals(HOME)?"":t.url);}
@@ -189,8 +197,8 @@ public class Main extends Activity {
     bar.clearFocus();showUrl(t);count.setText(""+tabs.size());prog.setVisibility(View.INVISIBLE);
   }
   void close(Tab t){
-    tabs.remove(t);host.removeView(t.w);t.w.destroy();
-    if(tabs.isEmpty())newTab(HOME);else select(t==cur?tabs.get(tabs.size()-1):cur);
+    int i=tabs.indexOf(t);tabs.remove(t);host.removeView(t.w);t.w.destroy();
+    if(tabs.isEmpty())newTab(HOME);else select(t==cur?tabs.get(Math.max(0,i-1)):cur);
   }
   void go(String q){
     q=q.trim();
@@ -280,14 +288,13 @@ public class Main extends Activity {
     }
   }
   void listPage(){
-    Dialog d=screen();LinearLayout p=page(d,"Filter lists");
-    Runnable redraw=()->runOnUiThread(()->{if(d.isShowing()){d.dismiss();listPage();}});
+    Dialog d=screen();lists=d;LinearLayout p=page(d,"Filter lists");
+    Runnable redraw=()->{if(d.isShowing()){d.dismiss();listPage();}};
     p.addView(pages.adSwitch(),-1,-2);
-    AdBlock.Db db=ads.db;
-    long rules=0,domains=0;
-    for(int[] n:db.stats.values()){rules+=n[0];domains+=n[1];}
-    TextView total=text(String.format("%,d filters  ·  %,d domains",rules,domains),16);
+    TextView total=text(ads.summary(),16);
     total.setTextColor(P);total.setTypeface(null,1);total.setPadding(dp(12),dp(16),dp(12),dp(12));p.addView(total);
+    total.setOnClickListener(v->{if(!ads.busy()&&ads.missing()>0){ads.update(false);redraw.run();}});
+    p.addView(status(false,redraw));
     EditText in=new EditText(this);in.setSingleLine();in.setHint("https://example.com/filters.txt");in.setTextSize(15);
     in.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
     in.setBackground(box(14));in.setPadding(dp(16),0,dp(16),0);p.addView(in,-1,dp(52));
@@ -295,19 +302,102 @@ public class Main extends Activity {
       String u=in.getText().toString().trim();
       if(!u.matches("(?i)https?://\\S+")){toast("Enter a valid URL");return;}
       if(ads.urls().contains(u)){toast("Already added");return;}
-      List<String> c=ads.custom();c.add(u);ads.custom(c);toast("Downloading list");ads.update(false,redraw);d.dismiss();listPage();
+      List<String> c=ads.custom();c.add(u);ads.custom(c);ads.update(false);redraw.run();
     });
-    List<String> all=ads.urls();LinearLayout g=group(p,"Lists");
-    for(int i=0;i<all.size();i++){
-      String u=all.get(i);java.io.File f=ads.file(i,u);
-      int[] n=db.stats.get(u);
-      LinearLayout r=row(g,R.drawable.ic_filter,Uri.parse(u).getLastPathSegment()==null?u:Uri.parse(u).getLastPathSegment(),
-        AdBlock.host(u)+"\n"+(f.exists()?Media.size(f.length())+", "+android.text.format.DateUtils.getRelativeTimeSpanString(f.lastModified()):"Not downloaded")+(n==null?"":String.format("\n%,d filters  ·  %,d domains",n[0],n[1])),()->{});
-      if(i>=AdBlock.LISTS.length)r.addView(ibtn(R.drawable.ic_delete,SUB,()->{
-        List<String> c=ads.custom();c.remove(u);ads.custom(c);f.delete();ads.update(false,null);d.dismiss();listPage();
+    filled(p,R.drawable.ic_download,"Import from storage",this::pick);
+    filled(p,R.drawable.ic_reload,"Update all",()->{ads.update(true);redraw.run();});
+    Map<String,int[]> stats=ads.stats;
+    LinearLayout g=group(p,"Lists");
+    for(String u:ads.urls()){
+      java.io.File f=ads.file(u);
+      int[] n=stats.get(u);
+      LinearLayout r=row(g,R.drawable.ic_filter,AdBlock.title(u),
+        (u.startsWith("local:")?"Imported":AdBlock.host(u))+"\n"+(f.exists()?Media.size(f.length())+", "+android.text.format.DateUtils.getRelativeTimeSpanString(f.lastModified()):"Not downloaded")+(n==null?"":String.format("\n%,d filters  ·  %,d domains",n[0],n[1])),()->{});
+      if(!AdBlock.builtin(u))r.addView(ibtn(R.drawable.ic_delete,SUB,()->{
+        List<String> c=ads.custom();c.remove(u);ads.custom(c);f.delete();ads.update(false);redraw.run();
       }));
     }
-    filled(p,R.drawable.ic_reload,"Update all",()->{toast("Updating filters");ads.update(true,redraw);});
+  }
+  View status(boolean keep,Runnable done){
+    LinearLayout c=column();c.setPadding(dp(16),dp(4),dp(16),dp(4));c.setVisibility(keep?View.VISIBLE:View.GONE);
+    TextView t=text("",13);t.setTextColor(SUB);c.addView(t);
+    Wave w=new Wave(this);c.addView(w,-1,dp(12));
+    Runnable r=new Runnable(){
+      boolean was=ads.busy();
+      public void run(){
+        boolean b=ads.busy();
+        if(b){t.setText(ads.status());w.set(ads.fraction(),true);}
+        else if(keep){t.setText(ads.summary());w.set(1,false);}
+        c.setVisibility(b||keep?View.VISIBLE:View.GONE);
+        h.postDelayed(this,250);
+        boolean finished=was&&!b;was=b;
+        if(finished&&done!=null)done.run();
+      }
+    };
+    c.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+      public void onViewAttachedToWindow(View v){h.post(r);}
+      public void onViewDetachedFromWindow(View v){h.removeCallbacks(r);}
+    });
+    if(keep)c.setOnClickListener(v->{if(!ads.busy()&&ads.missing()>0)ads.update(false);});
+    return c;
+  }
+  void setup(){
+    Dialog d=screen();LinearLayout p=page(d,"Set up Snag"),g=group(p,"Storage");
+    resumed=()->{
+      boolean ok=allFiles();g.removeAllViews();
+      row(g,ok?R.drawable.ic_check:R.drawable.ic_download,"All files access",ok?"Allowed":"Tap to allow",this::askFiles);
+    };
+    resumed.run();
+    group(p,"Filter lists").addView(status(true,null));
+    TextView hint=text("You can continue while filter lists update. Ad blocking starts when they are ready.",13);
+    hint.setTextColor(SUB);hint.setPadding(dp(16),dp(4),dp(16),dp(4));p.addView(hint);
+    filled(p,R.drawable.ic_check,"Continue",d::dismiss);
+    d.setOnDismissListener(x->{resumed=null;sp.edit().putBoolean("setup",true).apply();});
+  }
+  boolean allFiles(){
+    return Build.VERSION.SDK_INT>=30?Environment.isExternalStorageManager()
+      :checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE")==PackageManager.PERMISSION_GRANTED;
+  }
+  void askFiles(){
+    if(allFiles())return;
+    if(Build.VERSION.SDK_INT<30){requestPermissions(new String[]{"android.permission.WRITE_EXTERNAL_STORAGE","android.permission.READ_EXTERNAL_STORAGE"},2);return;}
+    try{startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())));}
+    catch(ActivityNotFoundException e){startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));}
+  }
+  public void onRequestPermissionsResult(int code,String[] names,int[] results){
+    if(resumed==null)return;
+    if(code==1)askFiles();
+    resumed.run();
+  }
+  void pick(){
+    try{
+      startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true),7);
+    }catch(ActivityNotFoundException e){toast("No file picker found");}
+  }
+  protected void onActivityResult(int code,int result,Intent data){
+    if(code!=7||result!=RESULT_OK||data==null)return;
+    List<Uri> picked=new ArrayList<>();
+    ClipData clip=data.getClipData();
+    if(clip!=null)for(int i=0;i<clip.getItemCount();i++)picked.add(clip.getItemAt(i).getUri());
+    else if(data.getData()!=null)picked.add(data.getData());
+    new Thread(()->{
+      int ok=0;
+      for(Uri u:picked){
+        try(InputStream in=getContentResolver().openInputStream(u)){
+          String name=u.getLastPathSegment();
+          try(Cursor c=getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+            if(c!=null&&c.moveToFirst())name=c.getString(0);
+          }
+          ads.importList(name,in);ok++;
+        }catch(Exception e){}
+      }
+      int n=ok;
+      runOnUiThread(()->{
+        toast(n==picked.size()?"Imported "+n+" list(s)":"Imported "+n+" of "+picked.size()+" lists");
+        ads.update(false);
+        if(lists!=null&&lists.isShowing()){lists.dismiss();listPage();}
+      });
+    }).start();
   }
   void videos(){
     String title=cur.w.getTitle();

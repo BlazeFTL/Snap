@@ -2,7 +2,7 @@ plugins { id 'com.android.application' version '8.5.2' }
 android {
   namespace 'com.blazeftl.snag'
   compileSdk 34
-  defaultConfig { applicationId 'com.blazeftl.snag'; minSdk 29; targetSdk 34; versionCode 4; versionName '1.3' }
+  defaultConfig { applicationId 'com.blazeftl.snag'; minSdk 29; targetSdk 34; versionCode 5; versionName '1.4' }
   signingConfigs { snag { storeFile file('snag.p12'); storeType 'pkcs12'; storePassword 'snagsnag'; keyAlias 'snag'; keyPassword 'snagsnag' } }
   buildTypes { release {
     minifyEnabled true; shrinkResources true; signingConfig signingConfigs.snag
