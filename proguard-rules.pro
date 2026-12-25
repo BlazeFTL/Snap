@@ -1,1 +1,3 @@
 -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+-repackageclasses ''
+-allowaccessmodification

@@ -1,14 +1,78 @@
 name: build
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Make a release
+        type: boolean
+        default: false
+      bump:
+        description: Bump version
+        type: boolean
+        default: false
+      shrink:
+        description: Reduce APK size (R8, resource shrink)
+        type: boolean
+        default: true
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref }}
 jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.7' }
-      - run: gradle assembleRelease
-      - uses: actions/upload-artifact@v4
-        with: { name: VidSnap, path: build/outputs/apk/release/*.apk }
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.7'
+      - name: Version
+        run: |
+          IFS=. read -r a b c <<< "$(tr -d '[:space:]' < version.txt)"
+          if [ "${{ inputs.bump }}" = "true" ]; then
+            n=$((a * 100 + b * 10 + c + 1))
+            echo "$((n / 100)).$((n / 10 % 10)).$((n % 10))" > version.txt
+          fi
+          echo "VERSION=$(tr -d '[:space:]' < version.txt)" >> "$GITHUB_ENV"
+      - name: Build
+        run: gradle assembleRelease -Pshrink=${{ github.event_name == 'push' || inputs.shrink }}
+      - name: Name APK
+        run: mv build/outputs/apk/release/*.apk "VidSnap-v$VERSION.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: VidSnap-v${{ env.VERSION }}.apk
+          archive: false
+      - name: Commit version
+        if: ${{ inputs.bump }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Bump version to $VERSION" version.txt
+          git pull --rebase
+          git push
+      - name: Release
+        if: ${{ inputs.release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$VERSION"
+          prev=$(git describe --tags --abbrev=0 --match 'v*' --exclude "$tag" 2>/dev/null || true)
+          {
+            echo "## Changes"
+            git log ${prev:+"$prev..HEAD"} -n 100 --no-merges --invert-grep --grep='^Bump version to ' --pretty='- %s (%h)'
+            if [ -n "$prev" ]; then
+              printf '\n\n## Changed files\n'
+              git diff --name-only "$prev" HEAD | sed 's/.*/- `&`/'
+              printf '\n**Full changelog**: %s/%s/compare/%s...%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$prev" "$tag"
+            fi
+          } > notes.md
+          gh release delete "$tag" --cleanup-tag -y 2>/dev/null || true
+          gh release create "$tag" "VidSnap-$tag.apk" --title "VidSnap $tag" --notes-file notes.md --target "$(git rev-parse HEAD)"

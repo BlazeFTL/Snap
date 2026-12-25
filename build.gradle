@@ -1,13 +1,25 @@
 plugins { id 'com.android.application' version '8.5.2' }
+def appVersion = file('version.txt').text.trim()
+def (major, minor, patch) = appVersion.tokenize('.')*.toInteger()
+def shrink = (project.findProperty('shrink') ?: 'true').toString().toBoolean()
 android {
-  namespace 'com.blazeftl.snag'
+  namespace 'com.blazeftl.vidsnap'
   compileSdk 34
-  defaultConfig { applicationId 'com.blazeftl.snag'; minSdk 29; targetSdk 34; versionCode 6; versionName '1.5' }
+  defaultConfig {
+    applicationId 'com.blazeftl.vidsnap'; minSdk 29; targetSdk 34
+    versionCode major * 100 + minor * 10 + patch; versionName appVersion
+    if (shrink) resConfigs 'en'
+  }
   signingConfigs { snag { storeFile file('snag.p12'); storeType 'pkcs12'; storePassword 'snagsnag'; keyAlias 'snag'; keyPassword 'snagsnag' } }
-  buildTypes { release {
-    minifyEnabled true; shrinkResources true; signingConfig signingConfigs.snag
-    proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-  } }
+  buildTypes {
+    release {
+      minifyEnabled shrink; shrinkResources shrink; crunchPngs shrink; signingConfig signingConfigs.snag
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+    }
+    debug { signingConfig signingConfigs.snag }
+  }
+  dependenciesInfo { includeInApk false; includeInBundle false }
+  if (shrink) packagingOptions { resources { excludes += ['META-INF/**', 'kotlin/**', '**/*.kotlin_*', 'DebugProbesKt.bin'] } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies { implementation 'androidx.webkit:webkit:1.11.0' }
