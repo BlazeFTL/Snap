@@ -29,6 +29,7 @@ class Pages{
   }
   static String ext(Media.Item i,String fixed){
     if(fixed!=null)return fixed;
+    if(i.ext!=null)return i.ext;
     if(i.hls)return i.only?"m4a":"mp4";
     String p=i.url.split("[?#]")[0],e=p.substring(p.lastIndexOf('.')+1).toLowerCase();
     return e.matches("mp4|webm|m4v|mov")?e:"mp4";
@@ -103,8 +104,9 @@ class Pages{
         if(on)g.setStroke(m.dp(2),Main.P);
         cards.get(k).setBackground(m.ripple(g));
         checks.get(k).setVisibility(on?View.VISIBLE:View.INVISIBLE);
-        names.get(k).setText(i.label());
-        details.get(k).setText(join(i.w>0?i.w+"×"+i.h:null,size(i),i.hls?"HLS":ext(i,fixed).toUpperCase()));
+        names.get(k).setText(k==0&&!i.only&&items.size()>1?i.label()+"  ·  Best":i.label());
+        details.get(k).setText(join(i.w>0?i.w+"×"+i.h:null,size(i),ext(i,fixed).toUpperCase(),i.hls?i.url.contains("#dash=")?"DASH":"HLS":null,
+          time(i.secs),i.silent&&i.audio==null?"No audio":null));
       }
       Media.Item i=items.get(sel[0]);
       info.setText(join(i.w>0?i.w+"×"+i.h:i.label(),size(i),time(i.secs),Uri.parse(i.url).getHost()));

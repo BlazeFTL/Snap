@@ -62,6 +62,8 @@ public class Main extends Activity {
         +"new MutationObserver(m=>{for(const x of m){if(x.type==='attributes')flat.add(x.target);else for(const n of x.addedNodes)if(n.nodeType===1)deep.add(n)}if(deep.size||flat.size)queue()})"
         +".observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['id','class']});if(document.documentElement){deep.add(document.documentElement);queue()}})()";
     }catch(java.io.IOException e){}
+    try(InputStream in=getAssets().open("scan.js")){scanJs=new Scanner(in,"UTF-8").useDelimiter("\\A").next();}
+    catch(java.io.IOException e){}
     getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
     getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);root.setFocusableInTouchMode(true);
@@ -123,13 +125,13 @@ public class Main extends Activity {
   protected void onNewIntent(Intent i){super.onNewIntent(i);if(i.getBooleanExtra("downloads",false))pages.downloads();}
   void adblock(boolean on){ads.enabled=on;sp.edit().putBoolean("adblock",on).apply();cur.w.reload();}
 
-  static final String SCAN="(()=>{const o=[];for(const v of document.querySelectorAll('video')){for(const e of [v,...v.querySelectorAll('source')]){const s=e.currentSrc||e.src;if(/^http/.test(s))o.push(['v',s,''])}"
-    +"for(const t of v.querySelectorAll('track'))if(t.src&&!/thumbnails|metadata|chapters/.test(t.kind+t.label))o.push(['s',t.src,t.label||t.srclang||''])}"
-    +"try{for(const t of jwplayer().getPlaylistItem().tracks||[])if(/captions|subtitles/.test(t.kind))o.push(['s',new URL(t.file,location.href).href,t.label||''])}catch(e){}return o})()";
+  String scanJs="";
 
   final Runnable tick=new Runnable(){public void run(){
     Tab t=cur;String ua=t.w.getSettings().getUserAgentString();
-    t.w.evaluateJavascript(SCAN,r->{
+    t.media.tube(t.url);
+    if(t.media.error!=null){toast(t.media.error);t.media.error=null;}
+    if(t.media.yt==null)t.w.evaluateJavascript(scanJs,r->{
       try{
         JSONArray a=new JSONArray(r);
         for(int i=0;i<a.length();i++){
@@ -190,7 +192,7 @@ public class Main extends Activity {
           if(ads.blocks(u,t.url,false))return new WebResourceResponse("text/plain","utf-8",new ByteArrayInputStream(new byte[0]));
           String ref=r.getRequestHeaders().get("Referer");
           if(ref==null)ref=t.url;
-          if(Media.looks(u))t.media.probe(u,ref,t.ua);
+          if(Media.looks(Media.full(u)))t.media.probe(u,ref,t.ua);
           else if(Subs.looks(u))t.media.sub(u,"",ref,t.ua);
         }
         return null;
@@ -495,7 +497,7 @@ public class Main extends Activity {
     if(result==RESULT_OK&&data!=null&&(code==Filters.ADD||code==Filters.RELINK))filters.result(code,data);
   }
   void videos(){
-    String title=cur.w.getTitle();
+    String title=cur.media.title!=null?cur.media.title:cur.w.getTitle();
     if(title==null||title.trim().isEmpty())title="video_"+System.currentTimeMillis()/1000;
     pages.sheet(cur.media.videos(),cur.media.subtitles(),cur.media,title,null);
   }

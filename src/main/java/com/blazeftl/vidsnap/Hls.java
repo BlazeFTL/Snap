@@ -28,6 +28,7 @@ class Hls{
   }
 
   static Plan plan(String url,String ref,String ua)throws IOException{
+    if(url.contains("#dash="))return Dash.plan(url,ref,ua);
     String t=Media.text(url,ref,ua);
     if(Media.drm(t))throw new IOException("DRM protected");
     Plan p=new Plan();p.ref=ref;p.ua=ua;
@@ -80,7 +81,9 @@ class Hls{
     MediaExtractor[] ex=new MediaExtractor[in.length];
     MediaMuxer mx=null;
     try{
-      mx=new MediaMuxer(out.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
+      boolean webm;
+      try(InputStream s=new FileInputStream(in[0])){webm=s.read()==0x1A;}
+      mx=new MediaMuxer(out.getPath(),webm?MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM:MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
       int[][] map=new int[in.length][];
       boolean[][] audio=new boolean[in.length][];
       for(int k=0;k<in.length;k++){

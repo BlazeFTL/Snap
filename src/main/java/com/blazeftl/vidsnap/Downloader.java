@@ -129,8 +129,8 @@ public class Downloader extends Service{
       return code==403||code==410?"Link expired (HTTP "+code+"). Reload the page and download again."
         :code==200?"Server ignored resume range":"HTTP "+code;
     }
-    HttpURLConnection conn()throws IOException{
-      HttpURLConnection c=Media.open(t.url,t.ref,t.ua);
+    HttpURLConnection conn(String url)throws IOException{
+      HttpURLConnection c=Media.open(url,t.ref,t.ua);
       c.setRequestProperty("Accept-Encoding","identity");
       return c;
     }
@@ -158,7 +158,18 @@ public class Downloader extends Service{
 
     void direct(int n)throws Exception{
       File data=new File(dir,"data");
-      HttpURLConnection c=conn();
+      if(t.audio==null){fetch(t.url,data,n);check();save(data);return;}
+      File audio=new File(dir,"a.bin"),mp4=new File(dir,"out.mp4");
+      if(!audio.exists()){
+        File part=new File(dir,"a.part");
+        fetch(t.audio,part,n);check();
+        if(!part.renameTo(audio))throw new IOException("Cannot write file");
+      }
+      fetch(t.url,data,n);check();
+      merge(data,audio,mp4);
+    }
+    void fetch(String url,File data,int n)throws Exception{
+      HttpURLConnection c=conn(url);
       c.setRequestProperty("Range","bytes=0-0");
       long size;boolean ranged;
       try{
@@ -169,13 +180,27 @@ public class Downloader extends Service{
         size=ranged?Long.parseLong(r.substring(r.lastIndexOf('/')+1).trim()):code==206?-1:c.getContentLengthLong();
       }finally{c.disconnect();}
       t.total=size;
-      if(ranged&&size>0)ranges(data,size,n);else single(data,size);
-      check();
-      save(data);
+      if(ranged&&size>0)ranges(url,data,size,n);else single(url,data,size);
     }
-    void single(File data,long size)throws Exception{
+    void merge(File video,File audio,File out)throws Exception{
+      t.phase="Merging";
+      boolean muxed=true;
+      try{Hls.remux(audio==null?new File[]{video}:new File[]{video,audio},out);}
+      catch(Exception e){muxed=false;}
+      check();
+      if(muxed){save(out);return;}
+      if(Hls.isTs(video)){t.ext="ts";t.mime=Task.mime("ts");}
+      t.note="Saved without remux";
+      save(video);
+      if(audio!=null){
+        String e=Hls.isTs(audio)?"ts":"m4a";
+        Uri u=publish(audio,t.name+".audio."+e,Task.mime(e));
+        synchronized(Task.class){t.subUris.put(u.toString());}
+      }
+    }
+    void single(String url,File data,long size)throws Exception{
       t.done.set(0);
-      HttpURLConnection c=conn();
+      HttpURLConnection c=conn(url);
       try{
         if(c.getResponseCode()>=400)throw new IOException(http(c.getResponseCode()));
         try(InputStream in=c.getInputStream();OutputStream o=new FileOutputStream(data)){
@@ -189,14 +214,15 @@ public class Downloader extends Service{
       }finally{c.disconnect();}
       if(size>0&&data.length()!=size)throw new IOException("Incomplete download");
     }
-    void ranges(File data,long size,int n)throws Exception{
-      File state=new File(dir,"parts"),tmp=new File(dir,"parts.tmp");
+    void ranges(String url,File data,long size,int n)throws Exception{
+      String parts=data.getName().equals("data")?"parts":data.getName()+".parts";
+      File state=new File(dir,parts),tmp=new File(dir,parts+".tmp");
       long[] p=null;
       if(data.exists()&&state.exists())try(DataInputStream in=new DataInputStream(new FileInputStream(state))){
         if(in.readLong()==size){p=new long[in.readInt()];for(int i=0;i<p.length;i++)p[i]=in.readLong();}
       }catch(IOException e){p=null;}
       if(p==null){
-        long chunk=Math.max(1<<20,size/(n*4L)+1);
+        long chunk=Math.min(9<<20,Math.max(1<<20,size/(n*4L)+1));
         p=new long[(int)((size+chunk-1)/chunk)*3];
         for(int i=0;i<p.length;i+=3){p[i]=p[i+1]=i/3*chunk;p[i+2]=Math.min(size,p[i]+chunk)-1;}
         try(RandomAccessFile f=new RandomAccessFile(data,"rw")){f.setLength(size);}
@@ -206,7 +232,7 @@ public class Downloader extends Service{
       long had=0;
       for(int i=0;i<p.length;i+=3){had+=p[i+1]-p[i];if(p[i+1]<=p[i+2])q.add(i);}
       t.done.set(had);
-      pool(n,q,i->range(data,a,i),()->{
+      pool(n,q,i->range(url,data,a,i),()->{
         try(DataOutputStream o=new DataOutputStream(new FileOutputStream(tmp))){
           o.writeLong(size);o.writeInt(a.length());
           for(int i=0;i<a.length();i++)o.writeLong(a.get(i));
@@ -214,9 +240,9 @@ public class Downloader extends Service{
         tmp.renameTo(state);
       });
     }
-    void range(File data,AtomicLongArray a,int i)throws Exception{
+    void range(String url,File data,AtomicLongArray a,int i)throws Exception{
       long pos=a.get(i+1),end=a.get(i+2);
-      HttpURLConnection c=conn();
+      HttpURLConnection c=conn(url);
       c.setRequestProperty("Range","bytes="+pos+"-"+end);
       try(RandomAccessFile f=new RandomAccessFile(data,"rw")){
         int code=c.getResponseCode();
@@ -240,20 +266,8 @@ public class Downloader extends Service{
       t.done.set(0);
       stream(t.url,video,n,0,audio==null?.98f:.85f);
       if(audio!=null)stream(t.audio,audio,n,.85f,.98f);
-      check();t.phase="Merging";
-      boolean muxed=true;
-      try{Hls.remux(audio==null?new File[]{video}:new File[]{video,audio},mp4);}
-      catch(Exception e){muxed=false;}
       check();
-      if(muxed){save(mp4);return;}
-      if(Hls.isTs(video)){t.ext="ts";t.mime=Task.mime("ts");}
-      t.note="Saved without remux";
-      save(video);
-      if(audio!=null){
-        String e=Hls.isTs(audio)?"ts":"m4a";
-        Uri u=publish(audio,t.name+".audio."+e,Task.mime(e));
-        synchronized(Task.class){t.subUris.put(u.toString());}
-      }
+      merge(video,audio,mp4);
     }
     void stream(String url,File out,int n,float from,float to)throws Exception{
       if(out.exists()){t.done.addAndGet(out.length());t.frac=to;return;}

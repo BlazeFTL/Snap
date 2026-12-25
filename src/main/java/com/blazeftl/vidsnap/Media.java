@@ -13,9 +13,10 @@ import java.util.regex.*;
 class Media{
   static class Item{
     final String url,ref,ua;final boolean hls;
-    String name,audio;volatile long size;volatile int w,h;volatile double secs;boolean master,only;
+    String name,audio,tag,ext;boolean silent;volatile long size;volatile int w,h;volatile double secs;boolean master,only;
     Item(String url,String ref,String ua,long size,boolean hls){this.url=url;this.ref=ref;this.ua=ua;this.size=size;this.hls=hls;}
-    String label(){return only?"Audio"+(name==null?"":" · "+name):h>0?h+"p":name!=null?name:hls?"Stream":"Video";}
+    int res(){return w>0&&h>0?Math.min(w,h):h;}
+    String label(){if(tag!=null)return tag;return only?"Audio"+(name==null?"":" · "+name):h>0?res()+"p":name!=null?name:hls?"Stream":"Video";}
   }
   static class Sub{
     final String url,ref,ua;
@@ -28,14 +29,36 @@ class Media{
     subSeen=ConcurrentHashMap.newKeySet(),parts=ConcurrentHashMap.newKeySet();
   final Map<String,String> labels=new ConcurrentHashMap<>();
   volatile int gen;
+  volatile String yt,title,error;
 
-  static boolean looks(String u){return u.matches("(?i)[^?#]*\\.(m3u8|mp4|webm|m4v|mov)([?#].*)?");}
-  void clear(){gen++;items.clear();seen.clear();children.clear();subs.clear();subSeen.clear();parts.clear();labels.clear();}
+  static boolean looks(String u){return u.matches("(?i)[^?#]*\\.(m3u8|mpd|mp4|webm|m4v|mov)([?#].*)?");}
+  static String full(String u){return u.replaceAll("&(bytestart|byteend)=\\d+","").replaceAll("\\?(bytestart|byteend)=\\d+&?","?");}
+  void clear(){yt=null;title=null;error=null;gen++;items.clear();seen.clear();children.clear();subs.clear();subSeen.clear();parts.clear();labels.clear();}
 
   List<Item> videos(){
-    List<Item> out=new ArrayList<>(items);
-    out.sort((a,b)->a.only!=b.only?(a.only?1:-1):a.h!=b.h?b.h-a.h:Long.compare(b.size,a.size));
+    for(Item v:items){
+      if(!v.silent||v.audio!=null)continue;
+      for(Item a:items)if(a.only&&!a.hls&&Math.abs(a.secs-v.secs)<1.5){
+        v.audio=a.url;if(v.size>0&&a.size>0)v.size+=a.size;break;
+      }
+    }
+    List<Item> sorted=new ArrayList<>(items),out=new ArrayList<>();
+    sorted.sort((a,b)->a.only!=b.only?(a.only?1:-1):a.res()!=b.res()?b.res()-a.res():Long.compare(b.size,a.size));
+    Set<String> same=new HashSet<>();
+    for(Item i:sorted)if(i.size<=0||same.add(i.only+" "+i.tag+" "+i.w+" "+i.h+" "+i.size+" "+(int)i.secs))out.add(i);
     return out;
+  }
+  void tube(String page){
+    String id=Tube.id(page);
+    if(Objects.equals(id,yt))return;
+    clear();yt=id;
+    if(id==null)return;
+    int g=gen;
+    POOL.execute(()->{try{
+      Media found=new Media();
+      List<Item> l=Tube.load(id,found);
+      if(g==gen){title=found.title;items.addAll(l);}
+    }catch(Throwable e){if(g==gen)error="YouTube: "+e.getMessage();}});
   }
   int resolutions(){int n=0;for(Item i:items)if(!i.only)n++;return n;}
   List<Sub> subtitles(){
@@ -50,14 +73,17 @@ class Media{
     return f==null?"Subtitle":f.replaceAll("\\.[a-zA-Z0-9]+$","");
   }
 
-  void probe(String u,String ref,String ua){
-    if(!seen.add(u))return;
+  void probe(String url,String ref,String ua){
+    String u=full(url);
+    if(yt!=null||!seen.add(u))return;
     int g=gen;
     POOL.execute(()->{try{
-      if(u.split("[?#]")[0].toLowerCase().endsWith(".m3u8"))hls(u,ref,ua,g);
+      String path=u.split("[?#]")[0].toLowerCase();
+      if(path.endsWith(".m3u8"))hls(u,ref,ua,g);
+      else if(path.endsWith(".mpd"))dash(u,ref,ua,g);
       else{
         long n=length(u,ref,ua);
-        if((n<0||n>300000)&&!children.contains(u)&&g==gen){
+        if((n<0||n>(u.contains("fbcdn")||u.contains("cdninstagram")?50000:300000))&&!children.contains(u)&&g==gen){
           Item i=new Item(u,ref,ua,n,false);items.add(i);META.execute(()->details(i));
         }
       }
@@ -121,6 +147,25 @@ class Media{
     items.removeIf(x->!x.master&&children.contains(x.url));
   }
 
+  void dash(String u,String ref,String ua,int g)throws Exception{
+    Dash.Mpd m=Dash.parse(u,ref,ua);
+    Item sound=null;
+    List<Item> video=new ArrayList<>();
+    for(int k=0;k<m.reps.size();k++){
+      Dash.Rep r=m.reps.get(k);
+      Item x=new Item(r.url!=null?r.url:u+"#dash="+k,ref,ua,(long)(r.bw/8*m.secs),r.url==null);
+      x.master=true;x.secs=m.secs;x.w=r.w;x.h=r.h;x.only=r.audio;x.ext=r.audio?"m4a":r.webm?"webm":"mp4";
+      if(r.url!=null)children.add(r.url);
+      if(!r.audio)video.add(x);
+      else{x.name=r.bw/1000+" kbps";if(sound==null||x.size>sound.size)sound=x;}
+    }
+    if(sound!=null){
+      for(Item v:video){v.audio=sound.url;v.size+=sound.size;}
+      video.add(sound);
+    }
+    if(g==gen)items.addAll(video);
+  }
+
   void details(Item i){
     File f=null;
     try{
@@ -142,8 +187,15 @@ class Media{
           if(k!=null)head.put("Cookie",k);
           r.setDataSource(i.url,head);
         }
-        i.w=(int)num(r,MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH);
-        i.h=(int)num(r,MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+        int w=(int)num(r,MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH),h=(int)num(r,MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+        int turn=(int)num(r,MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
+        if(w>0&&h>0){i.w=turn%180==0?w:h;i.h=turn%180==0?h:w;}
+        if(!i.hls){
+          boolean video=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)!=null,
+            audio=r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)!=null;
+          if(audio&&!video){i.only=true;i.ext="m4a";}
+          i.silent=video&&!audio;
+        }
         if(!i.hls)i.secs=num(r,MediaMetadataRetriever.METADATA_KEY_DURATION)/1000.0;
       }finally{r.release();}
     }catch(Exception e){}
