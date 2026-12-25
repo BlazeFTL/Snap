@@ -1,10 +1,18 @@
 <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Snag</title>
-<style>nav a{display:flex;flex-direction:column;align-items:center;gap:8px;width:76px;padding:12px 0!important;border:0!important;font-size:12px}nav b{width:44px;height:44px;line-height:44px;border-radius:22px;background:#efe8fb;color:#5e35b1;font-size:20px}body{margin:0;background:#f6f5fa;color:#1c1b22;font-family:sans-serif;padding:18vh 20px;text-align:center}
-h1{font-size:44px;color:#5e35b1;margin:0 0 24px}
-input{box-sizing:border-box;width:100%;max-width:440px;padding:17px 22px;border:2px solid #cac4d0;border-radius:30px;font-size:16px;background:#fff}
+<title>VidSnap</title>
+<style>body{margin:0;background:#f6f5fa;color:#1c1b22;font-family:sans-serif;padding:14vh 20px;text-align:center}
+.logo{width:88px;height:88px;filter:drop-shadow(0 8px 16px rgba(94,53,177,.3))}
+h1{font-size:40px;color:#5e35b1;margin:12px 0 24px}
+form{position:relative;max-width:440px;margin:auto}
+form>svg{position:absolute;left:20px;top:50%;margin-top:-11px;width:22px;height:22px;fill:#49454f}
+input{box-sizing:border-box;width:100%;padding:17px 60px 17px 52px;border:2px solid #cac4d0;border-radius:30px;font-size:16px;background:#fff}
+button{position:absolute;right:7px;top:50%;margin-top:-22px;width:44px;height:44px;border:0;border-radius:22px;background:#5e35b1;padding:11px}
+button svg{width:22px;height:22px;fill:#fff}
 nav{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:24px}
-a{background:#fff;border:2px solid #cac4d0;border-radius:18px;padding:14px 18px;color:#1c1b22;text-decoration:none}</style>
-<h1>Snag</h1>
-<form action="https://duckduckgo.com/"><input name="q" placeholder="Search the web"></form>
-<nav><a href="https://m.facebook.com"><b>f</b>Facebook</a><a href="https://www.dailymotion.com"><b>d</b>Dailymotion</a><a href="https://vimeo.com"><b>v</b>Vimeo</a><a href="https://x.com"><b>X</b>X</a></nav>
+a{display:flex;flex-direction:column;align-items:center;gap:8px;width:76px;padding:12px 0;border-radius:18px;background:#fff;color:#1c1b22;font-size:12px;text-decoration:none}
+b{position:relative;width:44px;height:44px;line-height:44px;border-radius:22px;background:#efe8fb;color:#5e35b1;font-size:20px}
+b img{position:absolute;inset:6px;width:32px;height:32px;border-radius:8px;background:#efe8fb}</style>
+<svg class="logo" viewBox="18 18 72 72"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b6cff"/><stop offset="1" stop-color="#35148c"/></linearGradient></defs><rect x="18" y="18" width="72" height="72" rx="22" fill="url(#g)"/><g fill="none" stroke="#e9e2fa" stroke-width="5" stroke-linecap="round"><path d="M34,45V42Q34,34 42,34H45M63,34H66Q74,34 74,42V45M45,74H42Q34,74 34,66V63"/><path stroke="#ffc65c" d="M74,63V66Q74,74 66,74H63"/></g><path d="M49,45L64,54L49,63Z" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round"/></svg>
+<h1>VidSnap</h1>
+<form action="https://duckduckgo.com/"><svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 13.7 14.4l.3.3v.8l5 5 1.5-1.5zM9.5 14a4.500 4.500 0 1 1 0-9 4.500 4.500 0 0 1 0 9z"/></svg><input name="q" placeholder="Search the web"><button aria-label="Search"><svg viewBox="0 0 24 24"><path d="M4 11h12.2l-5.6-5.6L12 4l8 8-8 8-1.4-1.4 5.6-5.6H4z"/></svg></button></form>
+<nav><a href="https://m.facebook.com"><b>f<img src="https://icons.duckduckgo.com/ip3/facebook.com.ico" alt="" onerror="this.remove()"></b>Facebook</a><a href="https://www.dailymotion.com"><b>d<img src="https://icons.duckduckgo.com/ip3/dailymotion.com.ico" alt="" onerror="this.remove()"></b>Dailymotion</a><a href="https://vimeo.com"><b>v<img src="https://icons.duckduckgo.com/ip3/vimeo.com.ico" alt="" onerror="this.remove()"></b>Vimeo</a><a href="https://x.com"><b>X<img src="https://icons.duckduckgo.com/ip3/x.com.ico" alt="" onerror="this.remove()"></b>X</a></nav>

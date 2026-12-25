@@ -274,6 +274,43 @@ class Pages{
     slider(g,"Connections per download","conn",8,32);
     slider(g,"Simultaneous downloads","max",3,5);
     m.group(p,"Privacy").addView(adSwitch());
+    LinearLayout c=m.group(p,"Clear data");
+    m.row(c,R.drawable.ic_history,"Clear history","Visited and recently closed pages",()->confirm("Clear history?","This cannot be undone.",()->{
+      m.history.clear();m.closed.clear();
+      for(Main.Tab t:m.tabs)t.w.clearHistory();
+    }));
+    m.row(c,R.drawable.ic_globe,"Clear cookies","Cookies and site storage",()->confirm("Clear cookies?","You will be signed out of websites.",()->{
+      android.webkit.CookieManager k=android.webkit.CookieManager.getInstance();
+      k.removeAllCookies(x->k.flush());
+      android.webkit.WebStorage.getInstance().deleteAllData();
+    }));
+    m.row(c,R.drawable.ic_delete,"Clear cache","Temporary web files",()->confirm("Clear cache?","Pages will reload from the network.",()->m.cur.w.clearCache(true)));
+  }
+  void confirm(String title,String message,Runnable go){
+    new AlertDialog.Builder(m).setTitle(title).setMessage(message)
+      .setPositiveButton("Clear",(a,b)->{go.run();m.toast("Cleared");})
+      .setNegativeButton("Cancel",null).show();
+  }
+  void saved(String title,Store store,int icon){
+    Dialog d=m.screen();LinearLayout p=m.page(d,title),list=m.column();
+    if(store==m.history)m.filled(p,R.drawable.ic_delete,"Clear all",()->confirm("Clear history?","This cannot be undone.",()->{
+      store.clear();d.dismiss();
+    }));
+    p.addView(list,-1,-2);
+    fill(d,list,store,icon);
+  }
+  private void fill(Dialog d,LinearLayout list,Store store,int icon){
+    list.removeAllViews();
+    LinearLayout g=m.group(list,null);
+    g.setPadding(0,m.dp(12),0,0);
+    for(Store.Page x:store.list){
+      LinearLayout r=Main.oneLine(m.row(g,icon,x.name(),x.url,()->{d.dismiss();m.go(x.url);}));
+      ImageView del=m.ibtn(R.drawable.ic_close,Main.SUB,()->{store.remove(x.url);fill(d,list,store,icon);});
+      del.setContentDescription("Remove");r.addView(del);
+    }
+    if(store.list.isEmpty()){
+      TextView e=muted("Nothing here yet",16);e.setGravity(Gravity.CENTER);e.setPadding(0,m.dp(96),0,0);g.addView(e,-1,-2);
+    }
   }
   void slider(LinearLayout g,String title,String key,int def,int max){
     LinearLayout c=m.column();c.setBackground(m.fill(Color.WHITE,20));c.setPadding(m.dp(12),m.dp(12),m.dp(12),m.dp(12));
