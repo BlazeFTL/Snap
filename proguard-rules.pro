@@ -12,3 +12,6 @@
 -dontwarn com.google.re2j.**
 -dontwarn javax.lang.model.**
 -dontwarn javax.annotation.**
+-dontwarn org.checkerframework.**
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn com.google.j2objc.annotations.**

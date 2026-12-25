@@ -100,6 +100,7 @@ class Tube{
       out.add(i);
     }
     if(out.isEmpty())throw new IOException("No downloadable streams");
+    for(Media.Item i:out){i.poster="https://i.ytimg.com/vi/"+id+"/mqdefault.jpg";i.group=id;}
     return out;
   }
 }

@@ -96,7 +96,8 @@ class Pages{
     int[] sel={0};
     List<LinearLayout> cards=new ArrayList<>();
     List<TextView> names=new ArrayList<>(),details=new ArrayList<>();
-    List<ImageView> checks=new ArrayList<>();
+    List<ImageView> checks=new ArrayList<>(),thumbs=new ArrayList<>();
+    boolean pics=fixed==null||fixed.matches("(?i)mp4|webm|m4v|mov|mkv|mp3|m4a");
     Runnable paint=()->{
       for(int k=0;k<items.size();k++){
         Media.Item i=items.get(k);boolean on=k==sel[0];
@@ -104,6 +105,7 @@ class Pages{
         if(on)g.setStroke(m.dp(2),Main.P);
         cards.get(k).setBackground(m.ripple(g));
         checks.get(k).setVisibility(on?View.VISIBLE:View.INVISIBLE);
+        if(pics){media.thumb(i);if(i.thumb!=null)thumbs.get(k).setImageBitmap(i.thumb);}
         names.get(k).setText(k==0&&!i.only&&items.size()>1?i.label()+"  ·  Best":i.label());
         details.get(k).setText(join(i.w>0?i.w+"×"+i.h:null,size(i),ext(i,fixed).toUpperCase(),i.hls?i.url.contains("#dash=")?"DASH":"HLS":null,
           time(i.secs),i.silent&&i.audio==null?"No audio":null));
@@ -114,12 +116,23 @@ class Pages{
     };
     for(int k=0;k<items.size();k++){
       int n=k;
-      LinearLayout c=new LinearLayout(m);c.setGravity(Gravity.CENTER_VERTICAL);c.setPadding(m.dp(16),m.dp(8),m.dp(16),m.dp(8));
+      LinearLayout c=new LinearLayout(m);c.setGravity(Gravity.CENTER_VERTICAL);c.setPadding(m.dp(pics?10:16),m.dp(8),m.dp(16),m.dp(8));
       LinearLayout col=m.column();
       TextView a=m.text("",17);a.setTypeface(null,1);TextView b=muted("",13);
       col.addView(a);col.addView(b);
       ImageView ok=m.img(R.drawable.ic_check,Main.P);
-      c.addView(col,new LinearLayout.LayoutParams(0,-2,1));c.addView(ok,m.dp(24),m.dp(24));
+      if(pics){
+        FrameLayout box=new FrameLayout(m);box.setBackground(m.fill(Main.TONAL,12));box.setClipToOutline(true);
+        ImageView pic=new ImageView(m);pic.setScaleType(ImageView.ScaleType.CENTER_CROP);box.addView(pic,-1,-1);
+        ImageView play=m.img(R.drawable.ic_play,Color.WHITE);play.setBackground(m.fill(0x99000000,18));
+        play.setPadding(m.dp(8),m.dp(8),m.dp(8),m.dp(8));
+        box.addView(play,new FrameLayout.LayoutParams(m.dp(36),m.dp(36),Gravity.CENTER));
+        box.setContentDescription("Play preview");
+        box.setOnClickListener(v->{sel[0]=n;paint.run();Preview.show(m,items.get(n));});
+        c.addView(box,m.dp(72),m.dp(72));thumbs.add(pic);
+      }
+      LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(0,-2,1);cp.leftMargin=m.dp(pics?12:0);
+      c.addView(col,cp);c.addView(ok,m.dp(24),m.dp(24));
       c.setOnClickListener(v->{sel[0]=n;paint.run();});
       LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=m.dp(8);
       body.addView(c,lp);cards.add(c);names.add(a);details.add(b);checks.add(ok);

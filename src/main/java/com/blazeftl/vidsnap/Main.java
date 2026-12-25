@@ -137,6 +137,7 @@ public class Main extends Activity {
         for(int i=0;i<a.length();i++){
           JSONArray e=a.getJSONArray(i);
           if(e.getString(0).equals("v"))t.media.probe(e.getString(1),t.url,ua);
+          else if(e.getString(0).equals("p"))t.media.poster=e.getString(1);
           else t.media.sub(e.getString(1),e.getString(2),t.url,ua);
         }
       }catch(JSONException x){}
@@ -156,7 +157,7 @@ public class Main extends Activity {
     h.postDelayed(this,1000);
   }};
   protected void onResume(){super.onResume();h.post(tick);if(resumed!=null)resumed.run();}
-  protected void onPause(){super.onPause();h.removeCallbacks(tick);savePins();}
+  protected void onPause(){super.onPause();h.removeCallbacks(tick);Preview.pause();savePins();}
 
   Tab newTab(String url){return newTab(url,false);}
   Tab newTab(String url,boolean end){

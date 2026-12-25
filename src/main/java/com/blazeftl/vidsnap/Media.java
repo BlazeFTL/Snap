@@ -1,5 +1,7 @@
 package com.blazeftl.vidsnap;
 
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.webkit.CookieManager;
@@ -13,7 +15,7 @@ import java.util.regex.*;
 class Media{
   static class Item{
     final String url,ref,ua;final boolean hls;
-    String name,audio,tag,ext;boolean silent;volatile long size;volatile int w,h;volatile double secs;boolean master,only;
+    String name,audio,tag,ext;boolean silent,asked;String group,poster;volatile Bitmap thumb;volatile long size;volatile int w,h;volatile double secs;boolean master,only;
     Item(String url,String ref,String ua,long size,boolean hls){this.url=url;this.ref=ref;this.ua=ua;this.size=size;this.hls=hls;}
     int res(){return w>0&&h>0?Math.min(w,h):h;}
     String label(){if(tag!=null)return tag;return only?"Audio"+(name==null?"":" · "+name):h>0?res()+"p":name!=null?name:hls?"Stream":"Video";}
@@ -29,11 +31,11 @@ class Media{
     subSeen=ConcurrentHashMap.newKeySet(),parts=ConcurrentHashMap.newKeySet();
   final Map<String,String> labels=new ConcurrentHashMap<>();
   volatile int gen;
-  volatile String yt,title,error;
+  volatile String yt,title,error,poster;
 
   static boolean looks(String u){return u.matches("(?i)[^?#]*\\.(m3u8|mpd|mp4|webm|m4v|mov)([?#].*)?");}
   static String full(String u){return u.replaceAll("&(bytestart|byteend)=\\d+","").replaceAll("\\?(bytestart|byteend)=\\d+&?","?");}
-  void clear(){yt=null;title=null;error=null;gen++;items.clear();seen.clear();children.clear();subs.clear();subSeen.clear();parts.clear();labels.clear();}
+  void clear(){yt=null;title=null;error=null;poster=null;gen++;items.clear();seen.clear();children.clear();subs.clear();subSeen.clear();parts.clear();labels.clear();}
 
   List<Item> videos(){
     for(Item v:items){
@@ -123,7 +125,7 @@ class Media{
       else if("AUDIO".equals(type)){
         String group=attr(s,"GROUP-ID");
         if("YES".equals(attr(s,"DEFAULT"))||!audio.containsKey(group))audio.put(group,uri);
-        if(children.add(uri)){Item i=new Item(uri,ref,ua,-1,true);i.only=true;i.master=true;i.name=name;items.add(i);}
+        if(children.add(uri)){Item i=new Item(uri,ref,ua,-1,true);i.only=true;i.master=true;i.name=name;i.group=u;items.add(i);}
       }
     }
     double secs=-1;
@@ -139,7 +141,7 @@ class Media{
       if(bw==null)bw=attr(l[i],"BANDWIDTH");
       long b=bw==null?0:Long.parseLong(bw);
       Item x=new Item(v,ref,ua,(long)(b/8*secs),true);
-      x.master=true;x.secs=secs;x.audio=group==null?null:audio.get(group);
+      x.master=true;x.group=u;x.secs=secs;x.audio=group==null?null:audio.get(group);
       if(res!=null){String[] r=res.split("x");x.w=Integer.parseInt(r[0]);x.h=Integer.parseInt(r[1]);}
       else x.name=b/1000+" kbps";
       if(g==gen)items.add(x);
@@ -154,7 +156,7 @@ class Media{
     for(int k=0;k<m.reps.size();k++){
       Dash.Rep r=m.reps.get(k);
       Item x=new Item(r.url!=null?r.url:u+"#dash="+k,ref,ua,(long)(r.bw/8*m.secs),r.url==null);
-      x.master=true;x.secs=m.secs;x.w=r.w;x.h=r.h;x.only=r.audio;x.ext=r.audio?"m4a":r.webm?"webm":"mp4";
+      x.master=true;x.group=u;x.secs=m.secs;x.w=r.w;x.h=r.h;x.only=r.audio;x.ext=r.audio?"m4a":r.webm?"webm":"mp4";
       if(r.url!=null)children.add(r.url);
       if(!r.audio)video.add(x);
       else{x.name=r.bw/1000+" kbps";if(sound==null||x.size>sound.size)sound=x;}
@@ -181,11 +183,7 @@ class Media{
       try{
         if(f!=null)r.setDataSource(f.getPath());
         else{
-          Map<String,String> head=new HashMap<>();
-          head.put("User-Agent",i.ua);head.put("Referer",i.ref);
-          String k=CookieManager.getInstance().getCookie(i.url);
-          if(k!=null)head.put("Cookie",k);
-          r.setDataSource(i.url,head);
+          r.setDataSource(i.url,headers(i));
         }
         int w=(int)num(r,MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH),h=(int)num(r,MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
         int turn=(int)num(r,MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION);
@@ -200,6 +198,64 @@ class Media{
       }finally{r.release();}
     }catch(Exception e){}
     finally{if(f!=null)f.delete();}
+  }
+  static Map<String,String> headers(Item i){
+    Map<String,String> head=new HashMap<>();
+    head.put("User-Agent",i.ua);head.put("Referer",i.ref);
+    String k=CookieManager.getInstance().getCookie(i.url);
+    if(k!=null)head.put("Cookie",k);
+    return head;
+  }
+  void thumb(Item i){
+    if(i.asked)return;
+    List<Item> same=new ArrayList<>();
+    Item src=i;
+    if(i.group!=null)for(Item x:items){
+      if(!i.group.equals(x.group))continue;
+      same.add(x);
+      if(!x.only&&(src.only||x.size<src.size))src=x;
+    }
+    if(!same.contains(i))same.add(i);
+    for(Item x:same)x.asked=true;
+    Item from=src;String page=poster;
+    META.execute(()->{
+      Bitmap b=from.poster!=null?image(from.poster,from.ref,from.ua):frame(from);
+      if(b==null&&page!=null)b=image(page,from.ref,from.ua);
+      for(Item x:same)x.thumb=b;
+    });
+  }
+  static Bitmap frame(Item i){
+    File f=null;
+    MediaMetadataRetriever r=new MediaMetadataRetriever();
+    try{
+      if(i.hls){
+        Hls.Plan p=Hls.plan(i.url,i.ref,i.ua);
+        int first=p.mp4&&p.segs.size()>1?1:0;
+        f=File.createTempFile("thumb",null);
+        try(OutputStream o=new FileOutputStream(f)){if(first>0)o.write(p.fetch(0));o.write(p.fetch(first));}
+        r.setDataSource(f.getPath());
+      }else r.setDataSource(i.url,headers(i));
+      int w=(int)num(r,MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH),h=(int)num(r,MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT);
+      if(w<=0||h<=0)return null;
+      int max=Math.max(w,h);
+      long at=i.hls?0:Math.min(3000000,(long)(i.secs*100000));
+      return r.getScaledFrameAtTime(at,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,w*320/max,h*320/max);
+    }catch(Exception e){return null;}
+    finally{
+      try{r.release();}catch(Exception e){}
+      if(f!=null)f.delete();
+    }
+  }
+  static Bitmap image(String u,String ref,String ua){
+    try{
+      byte[] d=get(u,ref,ua,-1,0);
+      BitmapFactory.Options o=new BitmapFactory.Options();
+      o.inJustDecodeBounds=true;
+      BitmapFactory.decodeByteArray(d,0,d.length,o);
+      o.inSampleSize=Math.max(1,Math.max(o.outWidth,o.outHeight)/320);
+      o.inJustDecodeBounds=false;
+      return BitmapFactory.decodeByteArray(d,0,d.length,o);
+    }catch(Exception e){return null;}
   }
   static long num(MediaMetadataRetriever r,int key){
     String s=r.extractMetadata(key);

@@ -18,5 +18,7 @@ for(const s of document.querySelectorAll('script:not([src])')){
     if(++n<=40)o.push(['v',u,''])
   }
 }
+const pic=document.querySelector('video[poster]')?.poster||document.querySelector('meta[property="og:image"]')?.content;
+if(/^http/.test(pic))o.push(['p',pic,''])
 return o
 })()
