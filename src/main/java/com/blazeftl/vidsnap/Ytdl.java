@@ -23,7 +23,7 @@ class Ytdl{
     if(init)return;
     YoutubeDL.getInstance().init(c);
     FFmpeg.getInstance().init(c);
-    try{YoutubeDL.getInstance().updateYoutubeDL(c);}catch(Exception e){}
+    try{YoutubeDL.getInstance().updateYoutubeDL(c,YoutubeDL.UpdateChannel._STABLE);}catch(Exception e){}
     init=true;
   }
   static String site(String u){

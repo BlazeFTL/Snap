@@ -20,3 +20,7 @@
 -keep class org.apache.commons.compress.** { *; }
 -dontwarn com.fasterxml.jackson.**
 -dontwarn org.apache.commons.**
+-dontwarn org.tukaani.xz.**
+-dontwarn org.brotli.**
+-dontwarn com.github.luben.**
+-dontwarn org.objectweb.asm.**
