@@ -111,20 +111,18 @@ class Pages{
       eng.addView(pill(site.equals("yt")?"NewPipe":"VidSnap",!yt,()->{m.sp.edit().putBoolean("ytdl_"+site,false).apply();again.run();}),weight(m.dp(40),0));
       eng.addView(pill("yt-dlp",yt,()->{m.sp.edit().putBoolean("ytdl_"+site,true).apply();Ytdl.retry(page);again.run();}),weight(m.dp(40),8));
       body.addView(eng);
-      String[] sorts={"Highest quality","Lowest quality","Largest size","Smallest size"};
-      LinearLayout opt=new LinearLayout(m);opt.setPadding(0,m.dp(8),0,0);
-      TextView by=pill(sorts[sort]+" ▾",false,()->{});
-      by.setOnClickListener(v->{
-        PopupMenu menu=new PopupMenu(m,v);
-        for(int k=0;k<sorts.length;k++)menu.getMenu().add(0,k,k,sorts[k]);
-        menu.setOnMenuItemClickListener(x->{m.sp.edit().putInt("sort",x.getItemId()).apply();again.run();return true;});
-        menu.show();
-      });
-      opt.addView(by,weight(m.dp(40),0));
-      opt.addView(pill("Hide < 1 MB",hide,()->{m.sp.edit().putBoolean("hide",!hide).apply();again.run();}),weight(m.dp(40),8));
-      body.addView(opt);
     }
-    body.addView(header(fixed==null?"Quality":"File"));
+    LinearLayout qh=new LinearLayout(m);qh.setGravity(Gravity.CENTER_VERTICAL);qh.setPadding(0,m.dp(10),0,m.dp(4));
+    TextView qt=header(fixed==null?"Quality":"File");qt.setPadding(m.dp(4),0,0,0);
+    qh.addView(qt,weight(-2,0));
+    if(fixed==null){
+      ImageView more=m.ibtn(R.drawable.ic_more,Main.P,()->{});
+      more.setPadding(m.dp(12),m.dp(8),m.dp(12),m.dp(8));more.setContentDescription("Sort and filter");
+      more.setBackground(m.ripple(m.fill(Main.TONAL,20)));
+      more.setOnClickListener(v->options(v,sort,hide,again));
+      qh.addView(more,m.dp(48),m.dp(40));
+    }
+    body.addView(qh);
     int[] sel={0};
     List<LinearLayout> cards=new ArrayList<>();
     List<TextView> names=new ArrayList<>(),details=new ArrayList<>();
@@ -224,6 +222,31 @@ class Pages{
     }},700);
   }
 
+  private void options(View anchor,int sort,boolean hide,Runnable again){
+    LinearLayout p=m.column();p.setPadding(0,m.dp(6),0,m.dp(6));p.setBackground(m.fill(Color.WHITE,20));p.setClipToOutline(true);
+    PopupWindow w=new PopupWindow(p,m.dp(232),-2,true);
+    w.setBackgroundDrawable(m.fill(Color.WHITE,20));w.setElevation(m.dp(8));
+    String[] sorts={"Highest quality","Lowest quality","Largest size","Smallest size"};
+    for(int k=0;k<sorts.length;k++){
+      int n=k;
+      choice(p,sorts[k],k==sort,()->{w.dismiss();m.sp.edit().putInt("sort",n).apply();again.run();});
+    }
+    m.line(p);
+    choice(p,"Hide < 1 MB",hide,()->{w.dismiss();m.sp.edit().putBoolean("hide",!hide).apply();again.run();});
+    w.showAsDropDown(anchor,0,0,Gravity.END);
+  }
+  private void choice(LinearLayout p,String label,boolean on,Runnable click){
+    LinearLayout r=new LinearLayout(m);r.setGravity(Gravity.CENTER_VERTICAL);r.setPadding(m.dp(14),0,m.dp(16),0);
+    TextView t=m.text(label,15);
+    if(on){t.setTextColor(Main.P);t.setTypeface(null,1);}
+    r.addView(t,weight(-2,0));
+    ImageView ok=m.img(R.drawable.ic_check,Main.P);ok.setVisibility(on?View.VISIBLE:View.INVISIBLE);
+    r.addView(ok,m.dp(20),m.dp(20));
+    r.setBackground(m.ripple(m.fill(on?Main.TONAL:Color.WHITE,0)));r.setOnClickListener(v->click.run());
+    r.setSelected(on);
+    p.addView(r,-1,m.dp(48));
+  }
+
   static String status(Task t){
     long done=t.done.get();
     switch(t.state){
@@ -318,10 +341,14 @@ class Pages{
       .putExtra(Intent.EXTRA_STREAM,Uri.parse(t.uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Share"));
   }
 
-  void settings(){
-    Dialog d=m.screen();LinearLayout p=m.page(d,"Settings");
-    themes(d,p);
-    updates(d,p);
+  void settings(){settings(m.screen(),0);}
+  private void settings(Dialog d,int y){
+    LinearLayout p=m.page(d,"Settings");
+    ScrollView scroll=(ScrollView)p.getParent();
+    OneShotPreDrawListener.add(scroll,()->scroll.scrollTo(0,y));
+    Runnable again=()->settings(d,scroll.getScrollY());
+    themes(again,p);
+    updates(d,again,p);
     engines(p);
     LinearLayout g=m.group(p,"Downloads");
     location(g);
@@ -340,7 +367,7 @@ class Pages{
     }));
     m.row(c,R.drawable.ic_delete,"Clear cache","Temporary web files",()->confirm("Clear cache?","Pages will reload from the network.",()->m.cur.w.clearCache(true)));
   }
-  void themes(Dialog d,LinearLayout p){
+  void themes(Runnable again,LinearLayout p){
     LinearLayout g=m.group(p,"Theme"),row=null;
     g.setBackground(m.fill(Color.WHITE,20));g.setPadding(m.dp(10),m.dp(6),m.dp(10),m.dp(6));
     for(int i=0;i<Accent.C.length;i++){
@@ -350,19 +377,19 @@ class Pages{
       GradientDrawable x=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{c[0],c[c.length-1]});
       x.setShape(GradientDrawable.OVAL);v.setBackground(x);v.setPadding(m.dp(10),m.dp(10),m.dp(10),m.dp(10));
       v.setContentDescription(Accent.NAMES[i]+" theme");
-      v.setOnClickListener(z->{m.sp.edit().putInt("theme",n).apply();d.dismiss();m.retheme();settings();});
+      v.setOnClickListener(z->{m.sp.edit().putInt("theme",n).apply();m.retheme();again.run();});
       FrameLayout cell=new FrameLayout(m);cell.addView(v,new FrameLayout.LayoutParams(m.dp(40),m.dp(40),Gravity.CENTER));
       row.addView(cell,weight(m.dp(52),0));
     }
   }
-  void updates(Dialog d,LinearLayout p){
+  void updates(Dialog d,Runnable again,LinearLayout p){
     LinearLayout g=m.group(p,"Updates"),every=new LinearLayout(m);
     if(m.updater.available())m.row(g,R.drawable.ic_download,"Update available: v"+m.updater.latest(),"Tap to update or ignore",()->m.updater.prompt(true));
-    m.row(g,R.drawable.ic_reload,"Check now","Current version "+m.updater.current(),()->m.updater.check(true,()->{if(d.isShowing()){d.dismiss();settings();}}));
+    m.row(g,R.drawable.ic_reload,"Check now","Current version "+m.updater.current(),()->m.updater.check(true,()->{if(d.isShowing())again.run();}));
     String[] names={"Weekly","15 days","Monthly"};
     for(int k=0;k<names.length;k++){
       int days=Updater.DAYS[k];
-      every.addView(pill(names[k],days==m.sp.getInt("upEvery",7),()->{m.sp.edit().putInt("upEvery",days).apply();d.dismiss();settings();}),weight(m.dp(40),k==0?0:8));
+      every.addView(pill(names[k],days==m.sp.getInt("upEvery",7),()->{m.sp.edit().putInt("upEvery",days).apply();again.run();}),weight(m.dp(40),k==0?0:8));
     }
     every.setPadding(0,m.dp(8),0,0);g.addView(every);
   }
@@ -428,15 +455,20 @@ class Pages{
   void slider(LinearLayout g,String title,String key,int def,int max){
     LinearLayout c=m.column();c.setBackground(m.fill(Color.WHITE,20));c.setPadding(m.dp(12),m.dp(12),m.dp(12),m.dp(12));
     int v=m.sp.getInt(key,def);
-    TextView t=m.text(title+": "+v,16);
-    SeekBar s=new SeekBar(m);s.setMin(1);s.setMax(max);s.setProgress(v);
-    s.setThumbTintList(ColorStateList.valueOf(Main.P));s.setProgressTintList(ColorStateList.valueOf(Main.P));
+    LinearLayout top=new LinearLayout(m);top.setGravity(Gravity.CENTER_VERTICAL);
+    top.addView(m.text(title,16),weight(-2,0));
+    TextView t=m.text(""+v,14);t.setTextColor(Main.P);t.setTypeface(null,1);t.setGravity(Gravity.CENTER);
+    t.setMinWidth(m.dp(40));t.setBackground(m.fill(Main.TONAL,14));
+    top.addView(t);
+    Slider s=new Slider(m);s.setMin(1);s.setMax(max);s.setProgress(v);s.setContentDescription(title);
     s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-      public void onProgressChanged(SeekBar b,int n,boolean user){t.setText(title+": "+n);m.sp.edit().putInt(key,n).apply();}
+      public void onProgressChanged(SeekBar b,int n,boolean user){t.setText(""+n);m.sp.edit().putInt(key,n).apply();b.invalidate();}
       public void onStartTrackingTouch(SeekBar b){}
       public void onStopTrackingTouch(SeekBar b){}
     });
-    c.addView(t);c.addView(s,-1,m.dp(40));
+    c.addView(top);
+    LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(-1,m.dp(48));sp.leftMargin=sp.rightMargin=m.dp(4);sp.topMargin=m.dp(4);
+    c.addView(s,sp);
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=m.dp(8);g.addView(c,lp);
   }
   Switch adSwitch(){
