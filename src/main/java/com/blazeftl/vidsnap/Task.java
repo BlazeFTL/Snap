@@ -14,7 +14,7 @@ class Task{
   static final int QUEUED=0,RUNNING=1,PAUSED=2,DONE=3,FAILED=4;
   static final List<Task> ALL=new CopyOnWriteArrayList<>();
   static File store;
-  long id;String name,url,audio,ref,ua,ext,mime,uri,error,note;boolean hls;
+  long id;String name,url,audio,ref,ua,ext,mime,uri,error,note,ytdl;boolean hls;
   JSONArray subs=new JSONArray(),subUris=new JSONArray();
   volatile int state;volatile long total=-1,speed;volatile float frac;volatile String phase;
   final AtomicLong done=new AtomicLong();
@@ -30,7 +30,7 @@ class Task{
         t.id=o.getLong("id");t.name=o.getString("name");t.url=o.getString("url");
         t.audio=o.optString("audio",null);t.ref=o.optString("ref",null);t.ua=o.optString("ua",null);
         t.ext=o.getString("ext");t.mime=o.getString("mime");t.uri=o.optString("uri",null);
-        t.error=o.optString("error",null);t.note=o.optString("note",null);t.hls=o.optBoolean("hls");
+        t.error=o.optString("error",null);t.note=o.optString("note",null);t.hls=o.optBoolean("hls");t.ytdl=o.optString("ytdl",null);
         t.subs=o.getJSONArray("subs");t.subUris=o.getJSONArray("subUris");
         t.total=o.optLong("total",-1);t.done.set(o.optLong("done"));t.frac=(float)o.optDouble("frac",0);
         t.state=o.getInt("state");
@@ -44,7 +44,7 @@ class Task{
       JSONArray a=new JSONArray();
       for(Task t:ALL)a.put(new JSONObject().put("id",t.id).put("name",t.name).put("url",t.url).put("audio",t.audio)
         .put("ref",t.ref).put("ua",t.ua).put("ext",t.ext).put("mime",t.mime).put("uri",t.uri).put("error",t.error)
-        .put("note",t.note).put("hls",t.hls).put("subs",t.subs).put("subUris",t.subUris).put("total",t.total)
+        .put("note",t.note).put("hls",t.hls).put("ytdl",t.ytdl).put("subs",t.subs).put("subUris",t.subUris).put("total",t.total)
         .put("done",t.done.get()).put("frac",(double)t.frac).put("state",t.state));
       File tmp=new File(store.getPath()+".tmp");
       Files.write(tmp.toPath(),a.toString().getBytes(StandardCharsets.UTF_8));

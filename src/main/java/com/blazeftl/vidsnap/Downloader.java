@@ -23,7 +23,7 @@ public class Downloader extends Service{
 
   static void send(Context c,String action){c.startForegroundService(new Intent(c,Downloader.class).setAction(action));}
   static void add(Context c,Task t){Task.ALL.add(0,t);Task.save();send(c,"pump");}
-  static void halt(long id){Job j=JOBS.get(id);if(j!=null)j.halt=true;}
+  static void halt(long id){Job j=JOBS.get(id);if(j!=null){j.halt=true;if(j.t.ytdl!=null)Ytdl.stop(id);}}
   static void pause(Context c,Task t){t.state=Task.PAUSED;t.speed=0;halt(t.id);Task.save();send(c,"pump");}
   static void resume(Context c,Task t){t.state=Task.QUEUED;t.error=null;Task.save();send(c,"pump");}
   static void remove(Context c,Task t,boolean files){
@@ -105,7 +105,7 @@ public class Downloader extends Service{
       try{
         dir=t.dir(Downloader.this);
         int conn=Math.max(1,getSharedPreferences("p",0).getInt("conn",8));
-        if(t.uri==null){if(t.hls)hlsFile(conn);else direct(conn);}
+        if(t.uri==null){if(t.ytdl!=null)Ytdl.download(Downloader.this,this);else if(t.hls)hlsFile(conn);else direct(conn);}
         subtitles();
         check();
         t.state=Task.DONE;t.frac=1;

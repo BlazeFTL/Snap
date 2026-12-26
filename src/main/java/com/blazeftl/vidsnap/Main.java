@@ -143,7 +143,7 @@ public class Main extends Activity {
       }catch(JSONException x){}
     });
     int n=t.media.resolutions();
-    if(t.media.items.isEmpty())dl.setVisibility(View.GONE);
+    if(t.media.items.isEmpty()&&!Ytdl.social(t.url))dl.setVisibility(View.GONE);
     else if(dl.getVisibility()!=View.VISIBLE){
       dl.setVisibility(View.VISIBLE);dl.setScaleX(0);dl.setScaleY(0);
       dl.animate().scaleX(1).scaleY(1).setDuration(350).setInterpolator(new OvershootInterpolator(2));
@@ -498,6 +498,7 @@ public class Main extends Activity {
     if(result==RESULT_OK&&data!=null&&(code==Filters.ADD||code==Filters.RELINK))filters.result(code,data);
   }
   void videos(){
+    Ytdl.retry(cur.url);
     String title=cur.media.title!=null?cur.media.title:cur.w.getTitle();
     if(title==null||title.trim().isEmpty())title="video_"+System.currentTimeMillis()/1000;
     pages.sheet(cur.media.videos(),cur.media.subtitles(),cur.media,title,null);

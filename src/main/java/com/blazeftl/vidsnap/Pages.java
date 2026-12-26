@@ -60,8 +60,13 @@ class Pages{
     LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(0,h,1);l.leftMargin=m.dp(left);return l;
   }
 
-  void sheet(List<Media.Item> items,List<Media.Sub> subs,Media media,String title,String fixed){
-    if(items.isEmpty()||m.isFinishing())return;
+  void sheet(List<Media.Item> found,List<Media.Sub> subs,Media media,String title,String fixed){
+    if(m.isFinishing()||found.isEmpty()&&(fixed!=null||!Ytdl.social(m.cur.url)))return;
+    String page=m.cur.url,site=Ytdl.site(page);
+    boolean yt=fixed==null&&m.sp.getBoolean("ytdl_"+site,site.equals("meta")),hide=fixed==null&&m.sp.getBoolean("hide",false);
+    int sort=fixed==null?m.sp.getInt("sort",0):0;
+    List<Media.Item> got=yt?Ytdl.get(m,page,m.cur.ua):found;
+    List<Media.Item> items=Ytdl.arrange(got,sort,hide);
     Dialog d=new Dialog(m);d.requestWindowFeature(Window.FEATURE_NO_TITLE);
     LinearLayout root=m.column();
     GradientDrawable bg=m.fill(Main.BG,0);float r=m.dp(28);
@@ -92,6 +97,25 @@ class Pages{
     }));
     body.addView(nr);
 
+    Runnable again=()->{d.dismiss();sheet(found,subs,media,in.getText().toString(),fixed);};
+    if(fixed==null){
+      LinearLayout eng=new LinearLayout(m);eng.setPadding(0,m.dp(12),0,0);
+      eng.addView(pill(site.equals("yt")?"NewPipe":"VidSnap",!yt,()->{m.sp.edit().putBoolean("ytdl_"+site,false).apply();again.run();}),weight(m.dp(40),0));
+      eng.addView(pill("yt-dlp",yt,()->{m.sp.edit().putBoolean("ytdl_"+site,true).apply();Ytdl.retry(page);again.run();}),weight(m.dp(40),8));
+      body.addView(eng);
+      String[] sorts={"Highest quality","Lowest quality","Largest size","Smallest size"};
+      LinearLayout opt=new LinearLayout(m);opt.setPadding(0,m.dp(8),0,0);
+      TextView by=pill(sorts[sort]+" ▾",false,()->{});
+      by.setOnClickListener(v->{
+        PopupMenu menu=new PopupMenu(m,v);
+        for(int k=0;k<sorts.length;k++)menu.getMenu().add(0,k,k,sorts[k]);
+        menu.setOnMenuItemClickListener(x->{m.sp.edit().putInt("sort",x.getItemId()).apply();again.run();return true;});
+        menu.show();
+      });
+      opt.addView(by,weight(m.dp(40),0));
+      opt.addView(pill("Hide < 1 MB",hide,()->{m.sp.edit().putBoolean("hide",!hide).apply();again.run();}),weight(m.dp(40),8));
+      body.addView(opt);
+    }
     body.addView(header(fixed==null?"Quality":"File"));
     int[] sel={0};
     List<LinearLayout> cards=new ArrayList<>();
@@ -105,11 +129,12 @@ class Pages{
         if(on)g.setStroke(m.dp(2),Main.P);
         cards.get(k).setBackground(m.ripple(g));
         checks.get(k).setVisibility(on?View.VISIBLE:View.INVISIBLE);
-        if(pics){media.thumb(i);if(i.thumb!=null)thumbs.get(k).setImageBitmap(i.thumb);}
-        names.get(k).setText(k==0&&!i.only&&items.size()>1?i.label()+"  ·  Best":i.label());
+        if(pics){if(yt){if(i.thumb==null)Ytdl.thumb(i);}else media.thumb(i);if(i.thumb!=null)thumbs.get(k).setImageBitmap(i.thumb);}
+        names.get(k).setText(sort==0&&k==0&&!i.only&&items.size()>1?i.label()+"  ·  Best":i.label());
         details.get(k).setText(join(i.w>0?i.w+"×"+i.h:null,size(i),ext(i,fixed).toUpperCase(),i.hls?i.url.contains("#dash=")?"DASH":"HLS":null,
           time(i.secs),i.silent&&i.audio==null?"No audio":null));
       }
+      if(items.isEmpty()){info.setText(!yt?"Nothing detected. Play the video first.":got==null?"Loading formats…":Ytdl.error(page));return;}
       Media.Item i=items.get(sel[0]);
       info.setText(join(i.w>0?i.w+"×"+i.h:i.label(),size(i),time(i.secs),Uri.parse(i.url).getHost()));
       suffix.setText("."+ext(i,fixed));
@@ -156,6 +181,7 @@ class Pages{
     buttons.setPadding(0,m.dp(16),0,0);
     buttons.addView(pill("Cancel",false,d::dismiss),weight(m.dp(52),0));
     buttons.addView(pill("Download",true,()->{
+      if(items.isEmpty())return;
       Media.Item i=items.get(sel[0]);
       String name=clean(in.getText().toString());
       if(name.isEmpty()){m.toast("Enter a file name");return;}
@@ -163,6 +189,7 @@ class Pages{
       t.id=System.currentTimeMillis();t.name=name;t.url=i.url;t.audio=i.only?null:i.audio;
       t.ref=i.ref;t.ua=i.ua;t.hls=i.hls;t.ext=ext(i,fixed);t.mime=Task.mime(t.ext);
       t.total=i.size>0?i.size:-1;
+      if(i.fmt!=null){t.url=page;t.audio=null;t.hls=false;t.ytdl=i.fmt;}
       int chosen=0;
       for(CheckBox c:boxes)if(c.isChecked())chosen++;
       try{
@@ -185,7 +212,7 @@ class Pages{
     root.setTranslationY(m.dp(120));
     root.animate().translationY(0).setDuration(250).setInterpolator(new DecelerateInterpolator());
     m.h.postDelayed(new Runnable(){public void run(){
-      if(d.isShowing()){paint.run();m.h.postDelayed(this,700);}
+      if(d.isShowing()){if(yt&&got==null&&Ytdl.ready(page)){again.run();return;}paint.run();m.h.postDelayed(this,700);}
     }},700);
   }
 

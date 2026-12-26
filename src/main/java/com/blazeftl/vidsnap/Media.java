@@ -15,7 +15,7 @@ import java.util.regex.*;
 class Media{
   static class Item{
     final String url,ref,ua;final boolean hls;
-    String name,audio,tag,ext;boolean silent,asked;String group,poster;volatile Bitmap thumb;volatile long size;volatile int w,h;volatile double secs;boolean master,only;
+    String name,audio,tag,ext,fmt;boolean silent,asked;String group,poster;volatile Bitmap thumb;volatile long size;volatile int w,h;volatile double secs;boolean master,only;
     Item(String url,String ref,String ua,long size,boolean hls){this.url=url;this.ref=ref;this.ua=ua;this.size=size;this.hls=hls;}
     int res(){return w>0&&h>0?Math.min(w,h):h;}
     String label(){if(tag!=null)return tag;return only?"Audio"+(name==null?"":" · "+name):h>0?res()+"p":name!=null?name:hls?"Stream":"Video";}
