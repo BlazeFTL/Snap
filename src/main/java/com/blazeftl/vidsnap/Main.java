@@ -39,7 +39,7 @@ public class Main extends Activity {
   ImageView wipe,reload;ScrollView drop;LinearLayout dropList;
   final List<Tab> tabs=new ArrayList<>();
   final Handler h=new Handler(Looper.getMainLooper());
-  Tab cur;WebView trap;FrameLayout host;EditText bar;TextView count,badge;FrameLayout dl;Wave prog;int found;final Pages pages=new Pages(this);AdBlock ads;SharedPreferences sp;boolean asking;Runnable resumed;final Filters filters=new Filters(this);final Updater updater=new Updater(this);final Engines engines=new Engines(this);
+  Tab cur;WebView trap;FrameLayout host;EditText bar;TextView count,badge,note;FrameLayout dl;Wave prog;int found;final Pages pages=new Pages(this);AdBlock ads;SharedPreferences sp;boolean asking;Runnable resumed;final Filters filters=new Filters(this);final Updater updater=new Updater(this);final Engines engines=new Engines(this);
   Runnable picked;
   final String bridge="_s"+Long.toHexString(new Random().nextLong());
   String startJs="";
@@ -52,18 +52,13 @@ public class Main extends Activity {
     Task.load(this);
     history=new Store(new java.io.File(getFilesDir(),"history.json"),300);
     marks=new Store(new java.io.File(getFilesDir(),"bookmarks.json"),1000);
-    try(InputStream in=getAssets().open("scriptlets.js")){
-      Scanner sc=new Scanner(in,"UTF-8").useDelimiter("\\A");
-      startJs="(()=>{const B=window."+bridge+",h=location.hostname;if(!B||!h)return;const P=JSON.parse,T=setTimeout.bind(window),d=P(B.page(h));\n"
-        +sc.next()+"\nif(d.s.length)snagRun(d.s);"
-        +"const sh=new CSSStyleSheet(),add=a=>{for(const s of a){const i=s.indexOf(':style(');try{sh.insertRule(i<0?s+'{display:none!important}':s.slice(0,i)+'{'+s.slice(i+7,-1)+'}',sh.cssRules.length)}catch(e){}}},"
-        +"use=()=>{if(!document.adoptedStyleSheets.includes(sh))document.adoptedStyleSheets=[...document.adoptedStyleSheets,sh]};add(d.c);for(const g of d.h){try{sh.insertRule(g.join(',')+'{display:none!important}',sh.cssRules.length)}catch(e){add(g)}}use();if(!d.g)return;"
-        +"const seen=new Set(),deep=new Set(),flat=new Set();let timer=0;const scan=()=>{timer=0;const t=[],chk=x=>{if(!seen.has(x)){seen.add(x);t.push(x)}},"
-        +"one=e=>{if(e.id)chk('#'+e.id);if(e.classList)for(const c of e.classList)chk('.'+c)};for(const r of deep){one(r);for(const e of r.querySelectorAll('[id],[class]'))one(e)}"
-        +"for(const e of flat)one(e);deep.clear();flat.clear();if(t.length)add(P(B.generic(h,JSON.stringify(t))));use()},queue=()=>{if(!timer)timer=T(scan,300)};"
-        +"new MutationObserver(m=>{for(const x of m){if(x.type==='attributes')flat.add(x.target);else for(const n of x.addedNodes)if(n.nodeType===1)deep.add(n)}if(deep.size||flat.size)queue()})"
-        +".observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['id','class']});if(document.documentElement){deep.add(document.documentElement);queue()}})()";
-    }catch(java.io.IOException e){}
+    startJs=asset("inject.js").replace("__B__",bridge).replace("__S__",asset("scriptlets.js"));
+    ServiceWorkerController.getInstance().setServiceWorkerClient(new ServiceWorkerClient(){
+      public WebResourceResponse shouldInterceptRequest(WebResourceRequest r){
+        Tab t=cur;
+        return r.getUrl().toString().startsWith("http")?filter(r,t==null?HOME:t.url):null;
+      }
+    });
     try(InputStream in=getAssets().open("scan.js")){scanJs=new Scanner(in,"UTF-8").useDelimiter("\\A").next();}
     catch(java.io.IOException e){}
     ui();
@@ -76,6 +71,32 @@ public class Main extends Activity {
     if(!sp.getBoolean("setup",false))setup();
     for(Task t:Task.ALL)if(t.state==Task.QUEUED){Downloader.send(this,"pump");break;}
     if(getIntent().getBooleanExtra("downloads",false))pages.downloads();
+  }
+  String asset(String n){
+    try(InputStream in=getAssets().open(n)){return new Scanner(in,"UTF-8").useDelimiter("\\A").next();}
+    catch(java.io.IOException e){return "";}
+  }
+  WebResourceResponse filter(WebResourceRequest r,String top){
+    String u=r.getUrl().toString();
+    Map<String,String> q=r.getRequestHeaders();
+    String origin=q.get("Origin"),from=origin;
+    if(from==null||!from.startsWith("http")){
+      from=q.get("Referer");
+      if(from==null||from.endsWith(".css"))from=top;
+    }
+    int type=AdBlock.type(u,q);
+    String res=ads.check(u,from,type,r.getMethod());
+    if(res==null)return null;
+    Map<String,String> head=new HashMap<>();
+    if(!res.isEmpty())try{
+      String f=AdBlock.resource(res);
+      InputStream in=getAssets().open("redirect/"+f);
+      head.put("Access-Control-Allow-Origin",origin==null?"*":origin);
+      if(origin!=null)head.put("Access-Control-Allow-Credentials","true");
+      return new WebResourceResponse(AdBlock.mime(f),"utf-8",200,"OK",head,in);
+    }catch(java.io.IOException e){}
+    boolean frame=type==AdBlock.FRAME;
+    return new WebResourceResponse(frame?"text/html":"text/plain","utf-8",frame?200:403,frame?"OK":"Blocked",head,new ByteArrayInputStream(new byte[0]));
   }
   void ui(){
     getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
@@ -115,6 +136,8 @@ public class Main extends Activity {
     dl.addView(badge,new FrameLayout.LayoutParams(-2,dp(24),Gravity.TOP|Gravity.END));
     FrameLayout.LayoutParams f=new FrameLayout.LayoutParams(dp(72),dp(72),Gravity.BOTTOM|Gravity.END);
     f.setMargins(0,0,dp(12),dp(20));mid.addView(dl,f);
+    note=text("",14);note.setTextColor(Color.WHITE);note.setBackground(fill(0xff322f35,16));note.setPadding(dp(16),dp(14),dp(16),dp(14));note.setVisibility(View.GONE);
+    FrameLayout.LayoutParams nl=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);nl.setMargins(dp(12),0,dp(92),dp(28));mid.addView(note,nl);
     dropList=column();dropList.setPadding(dp(12),dp(4),dp(12),dp(24));
     drop=new ScrollView(this);drop.setBackgroundColor(BG);drop.addView(dropList);drop.setVisibility(View.GONE);
     mid.addView(drop,-1,-1);
@@ -202,7 +225,7 @@ public class Main extends Activity {
     WebView w=t.w=new WebView(this);
     WebSettings s=w.getSettings();
     s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);
-    s.setSupportMultipleWindows(true);s.setJavaScriptCanOpenWindowsAutomatically(true);
+    s.setSupportMultipleWindows(true);s.setJavaScriptCanOpenWindowsAutomatically(false);
     s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);
     s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);
     String ua=s.getUserAgentString().replace("; wv","");
@@ -210,7 +233,8 @@ public class Main extends Activity {
     t.ua=t.mobileUa=ua;
     CookieManager.getInstance().setAcceptThirdPartyCookies(w,true);
     w.addJavascriptInterface(new Object(){
-      @JavascriptInterface public String page(String host){return ads.page(host);}
+      @JavascriptInterface public String page(String host,String up){return ads.page(host,up);}
+      @JavascriptInterface public boolean blocked(String url,String page,String tag){return ads.blocked(url,page,tag);}
       @JavascriptInterface public String generic(String host,String tokens){return ads.generic(host,tokens);}
     },bridge);
     boolean early=WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT);
@@ -227,7 +251,8 @@ public class Main extends Activity {
       public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
         String u=r.getUrl().toString();
         if(!r.isForMainFrame()&&u.startsWith("http")){
-          if(ads.blocks(u,t.url,false))return new WebResourceResponse("text/plain","utf-8",new ByteArrayInputStream(new byte[0]));
+          WebResourceResponse no=filter(r,t.url);
+          if(no!=null)return no;
           String ref=r.getRequestHeaders().get("Referer");
           if(ref==null)ref=t.url;
           if(Media.looks(Media.full(u)))t.media.probe(u,ref,t.ua);
@@ -238,11 +263,11 @@ public class Main extends Activity {
       public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
         String u=r.getUrl().toString();
         if(u.startsWith("file:"))return false;
-        if(!u.startsWith("http")){popup(u);return true;}
+        if(!u.startsWith("http")){popup(u,t.url);return true;}
         if(!r.isForMainFrame()||has("allow",AdBlock.site(u)))return false;
-        if(blocked(u)||ads.blocks(u,t.url,true)){toast("Blocked: "+AdBlock.host(u));return true;}
+        if(blocked(u)||ads.blocks(u,t.url)){toast("Blocked: "+AdBlock.host(u));return true;}
         if(r.isRedirect()||r.hasGesture()||t.url.startsWith("file:")||AdBlock.site(u).equals(AdBlock.site(t.url)))return false;
-        popup(u);return true;
+        popup(u,t.url);return true;
       }
       public void onPageStarted(WebView v,String u,android.graphics.Bitmap icon){if(t==cur)undrag();t.url=u;t.media.clear();showUrl(t);if(!early)v.evaluateJavascript(startJs,null);}
       public void onPageCommitVisible(WebView v,String u){if(t.desktop&&u.startsWith("http"))v.evaluateJavascript(WIDE,null);if(u.equals(HOME))v.evaluateJavascript(Accent.home(),null);}
@@ -266,7 +291,7 @@ public class Main extends Activity {
         if(trap!=null)trap.destroy();
         trap=new WebView(Main.this);
         trap.setWebViewClient(new WebViewClient(){
-          public boolean shouldOverrideUrlLoading(WebView x,WebResourceRequest r){popup(r.getUrl().toString());return true;}
+          public boolean shouldOverrideUrlLoading(WebView x,WebResourceRequest r){popup(r.getUrl().toString(),t.url);return true;}
         });
         ((WebView.WebViewTransport)m.obj).setWebView(trap);
         m.sendToTarget();
@@ -382,13 +407,24 @@ public class Main extends Activity {
 
   static String key(String u){String s=AdBlock.site(u);return s.isEmpty()?u.split(":")[0]:s;}
   boolean blocked(String u){return has("block",key(u));}
-  void popup(String u){
-    String key=key(u);
+  void popup(String u,String from){
     if(blocked(u))return;
-    boolean app=!u.matches("(?is)(https?|about|data|blob|javascript|file):.*");
-    if(!app&&(has("allow",key)||u.startsWith("http")&&AdBlock.site(u).equals(AdBlock.site(cur.url)))){open(u);return;}
-    if(ads.blocks(u,cur.url,true)){toast("Blocked popup: "+key);return;}
+    boolean web=u.startsWith("http"),app=!u.matches("(?is)(https?|about|data|blob|javascript|file):.*");
+    if(!web&&!app)return;
+    String key=key(u);
+    if(web){
+      if(has("allow",key)){open(u);return;}
+      if(ads.blocks(u,from))return;
+      if(AdBlock.site(u).equals(AdBlock.site(from))){open(u);return;}
+    }
     if(app){appLink(u);return;}
+    note.setText("Popup blocked: "+key+"  ·  Options");
+    note.setOnClickListener(v->{note.setVisibility(View.GONE);ask(u,key);});
+    note.setVisibility(View.VISIBLE);
+    h.removeCallbacks(unnote);h.postDelayed(unnote,4000);
+  }
+  final Runnable unnote=()->note.setVisibility(View.GONE);
+  void ask(String u,String key){
     if(asking||isFinishing())return;
     asking=true;
     Dialog d=new Dialog(this);LinearLayout p=panel("Popup blocked");
@@ -551,11 +587,22 @@ public class Main extends Activity {
       row(g,ok?R.drawable.ic_check:R.drawable.ic_download,"All files access",ok?"Allowed":"Tap to allow",this::askFiles);
     };
     resumed.run();
+    d.setCancelable(false);
+    ((ViewGroup)((ViewGroup)p.getParent().getParent()).getChildAt(0)).getChildAt(0).setVisibility(View.GONE);
     group(p,"Filter lists").addView(status(true,null));
-    TextView hint=text("You can continue while filter lists update. Ad blocking starts when they are ready.",13);
-    hint.setTextColor(SUB);hint.setPadding(dp(16),dp(4),dp(16),dp(4));p.addView(hint);
-    filled(p,R.drawable.ic_check,"Continue",d::dismiss);
+    TextView skip=text("Continue without filters",13);
+    skip.setTextColor(P);skip.setGravity(Gravity.END);skip.setPadding(dp(16),dp(12),dp(16),dp(4));skip.setOnClickListener(v->d.dismiss());
+    TextView next=filled(p,R.drawable.ic_check,"Continue",()->{if(ads.db!=null)d.dismiss();else ads.update(false);});
+    p.addView(skip,-1,-2);
     d.setOnDismissListener(x->{resumed=null;sp.edit().putBoolean("setup",true).apply();});
+    new Runnable(){public void run(){
+      if(!d.isShowing())return;
+      boolean busy=ads.busy(),ready=ads.db!=null;
+      next.setEnabled(!busy);next.setAlpha(busy?.4f:1f);
+      next.setText(busy?"Updating filters…":ready?"Continue":"Retry");
+      skip.setVisibility(!busy&&!ready?View.VISIBLE:View.GONE);
+      h.postDelayed(this,250);
+    }}.run();
   }
   boolean allFiles(){
     return Build.VERSION.SDK_INT>=30?Environment.isExternalStorageManager()
@@ -661,10 +708,10 @@ public class Main extends Activity {
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(2);
     g.addView(r,lp);return r;
   }
-  void filled(LinearLayout p,int icon,String label,Runnable click){
+  TextView filled(LinearLayout p,int icon,String label,Runnable click){
     TextView t=text(label,15);t.setTextColor(Color.WHITE);t.setGravity(Gravity.CENTER_VERTICAL);t.setPadding(dp(18),0,dp(22),0);
     lead(t,icon,Color.WHITE);t.setBackground(ripple(accent(24)));t.setOnClickListener(v->click.run());
-    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(48));lp.gravity=Gravity.END;lp.topMargin=dp(12);p.addView(t,lp);
+    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(48));lp.gravity=Gravity.END;lp.topMargin=dp(12);p.addView(t,lp);return t;
   }
   void show(Dialog d,LinearLayout p){
     d.requestWindowFeature(Window.FEATURE_NO_TITLE);
