@@ -81,7 +81,7 @@ public class Main extends Activity {
     getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
     getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);root.setFocusableInTouchMode(true);
-    LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);top.setPadding(dp(4),dp(8),dp(4),dp(8));
+    LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);top.setPadding(dp(4),dp(4),dp(4),0);
     bar=new EditText(this);bar.setSingleLine();bar.setHint("Search or enter address");bar.setSelectAllOnFocus(true);bar.setTextSize(15);
     bar.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
     bar.setImeOptions(EditorInfo.IME_ACTION_GO);
@@ -91,15 +91,19 @@ public class Main extends Activity {
     field.addView(bar,new LinearLayout.LayoutParams(0,-1,1));
     wipe=ibtn(R.drawable.ic_close,SUB,()->bar.setText(""));wipe.setContentDescription("Clear");
     reload=ibtn(R.drawable.ic_reload,SUB,()->cur.w.reload());reload.setContentDescription("Refresh");
-    for(ImageView b:new ImageView[]{wipe,reload}){b.setPadding(dp(9),dp(9),dp(9),dp(9));b.setVisibility(View.GONE);field.addView(b,dp(40),dp(44));}
+    for(ImageView b:new ImageView[]{wipe,reload}){b.setPadding(dp(9),dp(9),dp(9),dp(9));b.setVisibility(View.GONE);field.addView(b,dp(40),dp(40));}
     bar.setOnEditorActionListener((v,x,e)->{go(v.getText().toString());return true;});
     top.addView(ibtn(R.drawable.ic_home,INK,()->{blur();cur.w.loadUrl(HOME);}));
-    top.addView(field,new LinearLayout.LayoutParams(0,dp(48),1));
+    top.addView(field,new LinearLayout.LayoutParams(0,dp(40),1));
     ImageView plus=ibtn(R.drawable.ic_add,INK,()->newTab(HOME));plus.setContentDescription("New tab");top.addView(plus);
     count=text("1",12);count.setGravity(Gravity.CENTER);count.setTypeface(null,1);
-    GradientDrawable sq=fill(0,6);sq.setStroke(dp(2),INK);count.setBackground(new InsetDrawable(sq,dp(12)));
-    count.setOnClickListener(v->tabPage());top.addView(count,dp(48),dp(48));
+    GradientDrawable sq=fill(0,6);sq.setStroke(dp(2),INK);count.setBackground(new InsetDrawable(sq,dp(12),dp(8),dp(12),dp(8)));
+    count.setOnClickListener(v->tabPage());top.addView(count,dp(48),dp(40));
     top.addView(ibtn(R.drawable.ic_more,INK,this::menu));
+    for(int i=0;i<top.getChildCount();i++){
+      View v=top.getChildAt(i);
+      if(v instanceof ImageView){v.setPadding(dp(12),dp(8),dp(12),dp(8));v.getLayoutParams().height=dp(40);}
+    }
     prog=new Wave(this);
     FrameLayout mid=new FrameLayout(this);host=new FrameLayout(this);mid.addView(host,-1,-1);
     dl=new FrameLayout(this);dl.setClipChildren(false);mid.setClipChildren(false);dl.setVisibility(View.GONE);

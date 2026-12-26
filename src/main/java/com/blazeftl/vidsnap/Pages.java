@@ -88,19 +88,18 @@ class Pages{
 
     LinearLayout body=m.column();
     body.addView(header("File name"));
-    LinearLayout nr=new LinearLayout(m);nr.setGravity(Gravity.CENTER_VERTICAL);nr.setBackground(m.box(14));
+    LinearLayout nr=new LinearLayout(m);nr.setGravity(Gravity.CENTER_VERTICAL);nr.setBackground(m.box(16));
     nr.setPadding(m.dp(14),0,m.dp(4),0);
     EditText in=new EditText(m);in.setSingleLine();in.setTextSize(15);in.setBackground(null);
     in.setInputType(InputType.TYPE_CLASS_TEXT);
     String auto=clean(yt&&Ytdl.TITLES.containsKey(page)?Ytdl.TITLES.get(page):title);
     in.setText(typed!=null?typed:auto);
     TextView suffix=muted("",14);
-    nr.addView(in,new LinearLayout.LayoutParams(0,m.dp(40),1));nr.addView(suffix);
-    ImageView edit=m.ibtn(R.drawable.ic_edit,Main.P,()->{
+    nr.addView(in,new LinearLayout.LayoutParams(0,m.dp(52),1));nr.addView(suffix);
+    nr.addView(m.ibtn(R.drawable.ic_edit,Main.P,()->{
       in.requestFocus();in.selectAll();
       m.getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(in,0);
-    });
-    edit.setPadding(m.dp(10),m.dp(10),m.dp(10),m.dp(10));nr.addView(edit,m.dp(40),m.dp(40));
+    }));
     body.addView(nr);
 
     Runnable again=()->{
