@@ -47,7 +47,7 @@ class Pages{
   TextView pill(String label,boolean filled,Runnable click){
     TextView t=m.text(label,15);t.setGravity(Gravity.CENTER);t.setTypeface(null,1);
     t.setTextColor(filled?Color.WHITE:Main.P);
-    GradientDrawable g=m.fill(filled?Main.P:Color.WHITE,28);
+    GradientDrawable g=filled?m.accent(28):m.fill(Color.WHITE,28);
     if(!filled)g.setStroke(m.dp(1),Main.LINE);
     t.setBackground(m.ripple(g));t.setOnClickListener(v->click.run());
     return t;
@@ -313,6 +313,8 @@ class Pages{
 
   void settings(){
     Dialog d=m.screen();LinearLayout p=m.page(d,"Settings");
+    themes(d,p);
+    updates(d,p);
     LinearLayout g=m.group(p,"Downloads");
     slider(g,"Connections per download","conn",8,32);
     slider(g,"Simultaneous downloads","max",3,5);
@@ -328,6 +330,32 @@ class Pages{
       android.webkit.WebStorage.getInstance().deleteAllData();
     }));
     m.row(c,R.drawable.ic_delete,"Clear cache","Temporary web files",()->confirm("Clear cache?","Pages will reload from the network.",()->m.cur.w.clearCache(true)));
+  }
+  void themes(Dialog d,LinearLayout p){
+    LinearLayout g=m.group(p,"Theme"),row=null;
+    g.setBackground(m.fill(Color.WHITE,20));g.setPadding(m.dp(10),m.dp(6),m.dp(10),m.dp(6));
+    for(int i=0;i<Accent.C.length;i++){
+      if(i%6==0){g.addView(muted(i==0?"Solid":"Mixed",13));row=new LinearLayout(m);g.addView(row);}
+      int n=i;int[] c=Accent.C[i];
+      ImageView v=m.img(R.drawable.ic_check,i==Accent.index(m.sp)?Color.WHITE:Color.TRANSPARENT);
+      GradientDrawable x=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{c[0],c[c.length-1]});
+      x.setShape(GradientDrawable.OVAL);v.setBackground(x);v.setPadding(m.dp(10),m.dp(10),m.dp(10),m.dp(10));
+      v.setContentDescription(Accent.NAMES[i]+" theme");
+      v.setOnClickListener(z->{m.sp.edit().putInt("theme",n).apply();d.dismiss();m.retheme();settings();});
+      FrameLayout cell=new FrameLayout(m);cell.addView(v,new FrameLayout.LayoutParams(m.dp(40),m.dp(40),Gravity.CENTER));
+      row.addView(cell,weight(m.dp(52),0));
+    }
+  }
+  void updates(Dialog d,LinearLayout p){
+    LinearLayout g=m.group(p,"Updates"),every=new LinearLayout(m);
+    if(m.updater.available())m.row(g,R.drawable.ic_download,"Update available: v"+m.updater.latest(),"Tap to update or ignore",()->m.updater.prompt(true));
+    m.row(g,R.drawable.ic_reload,"Check now","Current version "+m.updater.current(),()->m.updater.check(true,()->{if(d.isShowing()){d.dismiss();settings();}}));
+    String[] names={"Weekly","15 days","Monthly"};
+    for(int k=0;k<names.length;k++){
+      int days=Updater.DAYS[k];
+      every.addView(pill(names[k],days==m.sp.getInt("upEvery",7),()->{m.sp.edit().putInt("upEvery",days).apply();d.dismiss();settings();}),weight(m.dp(40),k==0?0:8));
+    }
+    every.setPadding(0,m.dp(8),0,0);g.addView(every);
   }
   void confirm(String title,String message,Runnable go){
     new AlertDialog.Builder(m).setTitle(title).setMessage(message)

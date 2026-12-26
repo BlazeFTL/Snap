@@ -11,7 +11,7 @@ import android.widget.*;
 import java.util.*;
 
 class TabsPage{
-  static final int BUTTON=0xffd6c6fb,DANGER=0xffc62a4b;
+  static final int DANGER=0xffc62a4b;
   final Main m;
   final Set<Main.Tab> sel=new HashSet<>();
   final List<Main.Tab> shown=new ArrayList<>();
@@ -188,7 +188,7 @@ class TabsPage{
     tool(R.drawable.ic_add,"New tab after current",()->{d.dismiss();m.newTab(Main.HOME,false);});
   }
   void tool(int icon,String label,Runnable click){
-    ImageView v=m.ibtn(icon,Main.INK,click);v.setBackground(m.ripple(m.fill(BUTTON,14)));
+    ImageView v=m.ibtn(icon,Main.INK,click);v.setBackground(m.ripple(m.fill(Accent.mix(.25f),14)));
     v.setElevation(m.dp(3));v.setContentDescription(label);
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(m.dp(48),m.dp(48));lp.leftMargin=m.dp(6);bottom.addView(v,lp);
   }

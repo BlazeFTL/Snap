@@ -19,9 +19,9 @@ class Wave extends View{
   protected void onDraw(Canvas c){
     shown=progress<shown?progress:shown+(progress-shown)*.12f;
     float w=getWidth(),mid=getHeight()/2f,pad=2*d,end=pad+(w-2*pad)*shown,wl=32*d,phase=SystemClock.uptimeMillis()%1000/1000f*wl;
-    p.setColor(0xffe4dcf5);
+    p.setShader(null);p.setColor(Accent.mix(.17f));
     if(end+8*d<w-pad)c.drawLine(end+8*d,mid,w-pad,mid,p);
-    p.setColor(Main.P);
+    p.setColor(Main.P);p.setShader(new LinearGradient(0,0,w,0,Main.P,Main.P2,Shader.TileMode.CLAMP));
     path.reset();path.moveTo(pad,y(pad,phase,wl));
     for(float x=pad;x<=end;x+=2*d)path.lineTo(x,y(x,phase,wl));
     c.drawPath(path,p);

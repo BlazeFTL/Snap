@@ -29,9 +29,9 @@ import java.util.*;
 import org.json.*;
 
 public class Main extends Activity {
-  static final int P=0xff5e35b1,BG=0xfff6f5fa,INK=0xff1c1b22,SUB=0xff49454f,LINE=0xffcac4d0,TONAL=0xffefe8fb;
+  static int P=0xff5e35b1,P2=P,BG=0xfff6f5fa,MENU=0xfff7f5fc,TONAL=0xffefe8fb;
+  static final int INK=0xff1c1b22,SUB=0xff49454f,LINE=0xffcac4d0;
   static final String HOME="file:///android_asset/home.html";
-  static final int MENU=0xfff7f5fc;
   static final String WIDE="(()=>{let m=document.querySelector('meta[name=viewport]');if(!m){m=document.createElement('meta');m.name='viewport';(document.head||document.documentElement).appendChild(m)}m.content='width=1100'})()";
   static class Tab{WebView w;volatile String url=HOME,ua;String mobileUa;boolean pinned,desktop;Bitmap shot;final Media media=new Media();}
   Store history,marks;final List<String[]> closed=new ArrayList<>();
@@ -39,13 +39,14 @@ public class Main extends Activity {
   ImageView wipe,reload;ScrollView drop;LinearLayout dropList;
   final List<Tab> tabs=new ArrayList<>();
   final Handler h=new Handler(Looper.getMainLooper());
-  Tab cur;WebView trap;FrameLayout host;EditText bar;TextView count,badge;FrameLayout dl;Wave prog;int found;final Pages pages=new Pages(this);AdBlock ads;SharedPreferences sp;boolean asking;Runnable resumed;final Filters filters=new Filters(this);
+  Tab cur;WebView trap;FrameLayout host;EditText bar;TextView count,badge;FrameLayout dl;Wave prog;int found;final Pages pages=new Pages(this);AdBlock ads;SharedPreferences sp;boolean asking;Runnable resumed;final Filters filters=new Filters(this);final Updater updater=new Updater(this);
   final String bridge="_s"+Long.toHexString(new Random().nextLong());
   String startJs="";
 
   protected void onCreate(Bundle state){
     super.onCreate(state);
     sp=getSharedPreferences("p",0);
+    Accent.load(sp);
     ads=new AdBlock(getFilesDir(),getContentResolver());ads.enabled=sp.getBoolean("adblock",true);ads.update(false);
     Task.load(this);
     history=new Store(new java.io.File(getFilesDir(),"history.json"),300);
@@ -64,6 +65,18 @@ public class Main extends Activity {
     }catch(java.io.IOException e){}
     try(InputStream in=getAssets().open("scan.js")){scanJs=new Scanner(in,"UTF-8").useDelimiter("\\A").next();}
     catch(java.io.IOException e){}
+    ui();
+    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},1);
+    try{
+      JSONArray pins=new JSONArray(sp.getString("pins","[]"));
+      for(int i=0;i<pins.length();i++){String u=pins.getString(i);Tab t=newTab(u,true);t.pinned=true;t.url=u;}
+    }catch(JSONException e){}
+    newTab(HOME,true);
+    if(!sp.getBoolean("setup",false))setup();
+    for(Task t:Task.ALL)if(t.state==Task.QUEUED){Downloader.send(this,"pump");break;}
+    if(getIntent().getBooleanExtra("downloads",false))pages.downloads();
+  }
+  void ui(){
     getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);
     getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(BG);root.setFocusableInTouchMode(true);
@@ -90,7 +103,7 @@ public class Main extends Activity {
     FrameLayout mid=new FrameLayout(this);host=new FrameLayout(this);mid.addView(host,-1,-1);
     dl=new FrameLayout(this);dl.setClipChildren(false);mid.setClipChildren(false);dl.setVisibility(View.GONE);
     ImageView fab=img(R.drawable.ic_download,Color.WHITE);fab.setPadding(dp(18),dp(18),dp(18),dp(18));
-    fab.setBackground(ripple(fill(P,20)));fab.setElevation(dp(6));fab.setContentDescription("Download");fab.setOnClickListener(v->videos());
+    fab.setBackground(ripple(accent(20)));fab.setElevation(dp(6));fab.setContentDescription("Download");fab.setOnClickListener(v->videos());
     dl.addView(fab,new FrameLayout.LayoutParams(dp(64),dp(64),Gravity.BOTTOM|Gravity.START));
     badge=text("",12);badge.setTextColor(Color.WHITE);badge.setTypeface(null,1);badge.setGravity(Gravity.CENTER);
     badge.setMinWidth(dp(24));badge.setPadding(dp(5),0,dp(5),0);badge.setBackground(fill(0xffb3261e,12));badge.setElevation(dp(8));
@@ -112,17 +125,12 @@ public class Main extends Activity {
     });
     root.addView(top);root.addView(prog,-1,dp(10));root.addView(status(false,null));root.addView(mid,new LinearLayout.LayoutParams(-1,0,1));
     setContentView(root);
-    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},1);
-    try{
-      JSONArray pins=new JSONArray(sp.getString("pins","[]"));
-      for(int i=0;i<pins.length();i++){String u=pins.getString(i);Tab t=newTab(u,true);t.pinned=true;t.url=u;}
-    }catch(JSONException e){}
-    newTab(HOME,true);
-    if(!sp.getBoolean("setup",false))setup();
-    for(Task t:Task.ALL)if(t.state==Task.QUEUED){Downloader.send(this,"pump");break;}
-    if(getIntent().getBooleanExtra("downloads",false))pages.downloads();
   }
-  protected void onNewIntent(Intent i){super.onNewIntent(i);if(i.getBooleanExtra("downloads",false))pages.downloads();}
+  void retheme(){
+    Accent.load(sp);host.removeAllViews();ui();select(cur);found=0;
+    for(Tab t:tabs)if(t.url.equals(HOME))t.w.reload();
+  }
+  protected void onNewIntent(Intent i){super.onNewIntent(i);if(updater.status(i))return;if(i.getBooleanExtra("downloads",false))pages.downloads();}
   void adblock(boolean on){ads.enabled=on;sp.edit().putBoolean("adblock",on).apply();cur.w.reload();}
 
   String scanJs="";
@@ -156,7 +164,7 @@ public class Main extends Activity {
     found=n;
     h.postDelayed(this,1000);
   }};
-  protected void onResume(){super.onResume();h.post(tick);if(resumed!=null)resumed.run();}
+  protected void onResume(){super.onResume();h.post(tick);if(resumed!=null)resumed.run();updater.auto();}
   protected void onPause(){super.onPause();h.removeCallbacks(tick);Preview.pause();savePins();}
 
   Tab newTab(String url){return newTab(url,false);}
@@ -208,9 +216,10 @@ public class Main extends Activity {
         popup(u);return true;
       }
       public void onPageStarted(WebView v,String u,android.graphics.Bitmap icon){t.url=u;t.media.clear();showUrl(t);if(!early)v.evaluateJavascript(startJs,null);}
-      public void onPageCommitVisible(WebView v,String u){if(t.desktop&&u.startsWith("http"))v.evaluateJavascript(WIDE,null);}
+      public void onPageCommitVisible(WebView v,String u){if(t.desktop&&u.startsWith("http"))v.evaluateJavascript(WIDE,null);if(u.equals(HOME))v.evaluateJavascript(Accent.home(),null);}
       public void onPageFinished(WebView v,String u){
         if(t.desktop&&u.startsWith("http"))v.evaluateJavascript(WIDE,null);
+        if(u.equals(HOME))v.evaluateJavascript(Accent.home(),null);
         history.title(u,v.getTitle());
       }
       public void doUpdateVisitedHistory(WebView v,String u,boolean again){
@@ -402,7 +411,7 @@ public class Main extends Activity {
     });
     LinearLayout desk=item(p,d,R.drawable.ic_desktop,"Desktop site",this::desktop);
     TextView state=text(cur.desktop?"On":"Off",13);state.setGravity(Gravity.CENTER);state.setTypeface(null,1);
-    state.setTextColor(cur.desktop?Color.WHITE:INK);state.setBackground(fill(cur.desktop?P:0xffebe9f1,16));
+    state.setTextColor(cur.desktop?Color.WHITE:INK);state.setBackground(cur.desktop?accent(16):fill(0xffebe9f1,16));
     desk.addView(state,dp(48),dp(30));
     line(p);
     item(p,d,R.drawable.ic_filter,"Filter lists",filters::show);
@@ -506,6 +515,7 @@ public class Main extends Activity {
 
   int dp(int v){return Math.round(v*getResources().getDisplayMetrics().density);}
   GradientDrawable fill(int color,int r){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(r));return g;}
+  GradientDrawable accent(int r){GradientDrawable g=fill(P,r);g.setOrientation(GradientDrawable.Orientation.TL_BR);g.setColors(new int[]{P,P2});return g;}
   GradientDrawable box(int r){GradientDrawable g=fill(Color.WHITE,r);g.setStroke(dp(1)+1,LINE);return g;}
   TextView text(String s,int size){
     TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(INK);t.setPadding(dp(4),dp(4),dp(4),dp(4));
@@ -573,7 +583,7 @@ public class Main extends Activity {
   }
   void filled(LinearLayout p,int icon,String label,Runnable click){
     TextView t=text(label,15);t.setTextColor(Color.WHITE);t.setGravity(Gravity.CENTER_VERTICAL);t.setPadding(dp(18),0,dp(22),0);
-    lead(t,icon,Color.WHITE);t.setBackground(ripple(fill(P,24)));t.setOnClickListener(v->click.run());
+    lead(t,icon,Color.WHITE);t.setBackground(ripple(accent(24)));t.setOnClickListener(v->click.run());
     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(48));lp.gravity=Gravity.END;lp.topMargin=dp(12);p.addView(t,lp);
   }
   void show(Dialog d,LinearLayout p){
