@@ -61,8 +61,8 @@ class Pages{
     LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(0,h,1);l.leftMargin=m.dp(left);return l;
   }
 
-  void sheet(List<Media.Item> found,List<Media.Sub> subs,Media media,String title,String fixed){sheet(found,subs,media,title,fixed,null);}
-  private void sheet(List<Media.Item> found,List<Media.Sub> subs,Media media,String title,String fixed,String typed){
+  void sheet(List<Media.Item> found,List<Media.Sub> subs,Media media,String title,String fixed){sheet(found,subs,media,title,fixed,null,null);}
+  private void sheet(List<Media.Item> found,List<Media.Sub> subs,Media media,String title,String fixed,String typed,Dialog old){
     if(m.isFinishing()||found.isEmpty()&&(fixed!=null||!Ytdl.social(m.cur.url)))return;
     String page=m.cur.url,site=Ytdl.site(page);
     boolean pick=fixed==null&&m.sp.getBoolean("ytdl_"+site,site.equals("meta")),hide=fixed==null&&m.sp.getBoolean("hide",false);
@@ -70,7 +70,8 @@ class Pages{
     List<Media.Item> got=pick?Ytdl.get(m,page,m.cur.ua):found;
     boolean fall=pick&&got!=null&&got.isEmpty()&&!found.isEmpty(),yt=pick&&!fall;
     List<Media.Item> items=Ytdl.arrange(fall?found:got,sort,hide);
-    Dialog d=new Dialog(m);d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+    Dialog d=old!=null?old:new Dialog(m);
+    if(old==null){config=false;d.requestWindowFeature(Window.FEATURE_NO_TITLE);}
     LinearLayout root=m.column();
     GradientDrawable bg=m.fill(Main.BG,0);float r=m.dp(28);
     bg.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
@@ -82,7 +83,8 @@ class Pages{
 
     LinearLayout head=new LinearLayout(m);head.setGravity(Gravity.CENTER_VERTICAL);
     head.addView(tile(R.drawable.ic_movie),m.dp(52),m.dp(52));
-    LinearLayout hc=m.column();hc.addView(m.text("Download",20));
+    LinearLayout hc=m.column(),titleRow=new LinearLayout(m);titleRow.setGravity(Gravity.CENTER_VERTICAL);
+    titleRow.addView(m.text("Download",20),weight(-2,0));hc.addView(titleRow);
     TextView info=muted("",13);hc.addView(info);
     head.addView(hc,weight(-2,10));root.addView(head);
 
@@ -104,25 +106,39 @@ class Pages{
 
     Runnable again=()->{
       String now=in.getText().toString();
-      d.dismiss();sheet(found,subs,media,title,fixed,now.equals(auto)?null:now);
+      sheet(found,subs,media,title,fixed,now.equals(auto)?null:now,d);
     };
+    if(fixed==null){
+      Switch small=new Switch(m);small.setText("Hide media under 1 MB");small.setTextSize(15);small.setTextColor(Main.INK);
+      small.setBackground(m.fill(Color.WHITE,20));small.setPadding(m.dp(16),m.dp(14),m.dp(16),m.dp(14));
+      small.setChecked(hide);tint(small);small.setVisibility(config?View.VISIBLE:View.GONE);
+      small.setOnCheckedChangeListener((v,on)->{
+        m.sp.edit().putBoolean("hide",on).apply();
+        m.h.postDelayed(()->{if(d.isShowing())again.run();},220);
+      });
+      LinearLayout.LayoutParams sl=new LinearLayout.LayoutParams(-1,-2);sl.topMargin=m.dp(12);
+      root.addView(small,sl);
+      ImageView tune=action(R.drawable.ic_tune,"Configure",config);
+      tune.setOnClickListener(v->{
+        config=!config;small.setVisibility(config?View.VISIBLE:View.GONE);
+        tune.setBackground(m.ripple(m.fill(config?Main.TONAL:Main.BG,20)));
+      });
+      ImageView order=action(R.drawable.ic_sort,"Sort",false);
+      order.setOnClickListener(v->sortMenu(v,sort,again));
+      titleRow.addView(tune,m.dp(40),m.dp(40));titleRow.addView(order,m.dp(40),m.dp(40));
+    }
     if(fixed==null){
       LinearLayout eng=new LinearLayout(m);eng.setPadding(0,m.dp(12),0,0);
       eng.addView(pill(site.equals("yt")?"NewPipe":"VidSnap",!yt,()->{m.sp.edit().putBoolean("ytdl_"+site,false).apply();again.run();}),weight(m.dp(40),0));
       eng.addView(pill("yt-dlp",yt,()->{m.sp.edit().putBoolean("ytdl_"+site,true).apply();Ytdl.retry(page);again.run();}),weight(m.dp(40),8));
       body.addView(eng);
     }
-    LinearLayout qh=new LinearLayout(m);qh.setGravity(Gravity.CENTER_VERTICAL);qh.setPadding(0,m.dp(10),0,m.dp(4));
-    TextView qt=header(fixed==null?"Quality":"File");qt.setPadding(m.dp(4),0,0,0);
-    qh.addView(qt,weight(-2,0));
-    if(fixed==null){
-      ImageView more=m.ibtn(R.drawable.ic_more,Main.P,()->{});
-      more.setPadding(m.dp(12),m.dp(8),m.dp(12),m.dp(8));more.setContentDescription("Sort and filter");
-      more.setBackground(m.ripple(m.fill(Main.TONAL,20)));
-      more.setOnClickListener(v->options(v,sort,hide,again));
-      qh.addView(more,m.dp(48),m.dp(40));
+    if(!items.isEmpty())body.addView(header(fixed==null?"Quality":"File"));
+    else if(yt&&got==null){
+      LinearLayout.LayoutParams ll=new LinearLayout.LayoutParams(m.dp(64),m.dp(64));
+      ll.gravity=Gravity.CENTER_HORIZONTAL;ll.topMargin=m.dp(20);
+      body.addView(new Loader(m),ll);
     }
-    body.addView(qh);
     int[] sel={0};
     List<LinearLayout> cards=new ArrayList<>();
     List<TextView> names=new ArrayList<>(),details=new ArrayList<>();
@@ -208,6 +224,7 @@ class Pages{
       }catch(JSONException e){}
       Downloader.add(m,t);d.dismiss();m.toast("Download started");
     }),weight(m.dp(52),10));
+    if(items.isEmpty())buttons.getChildAt(1).setVisibility(View.GONE);
     root.addView(buttons);
 
     paint.run();
@@ -215,14 +232,23 @@ class Pages{
     Window w=d.getWindow();
     w.setBackgroundDrawableResource(android.R.color.transparent);w.setLayout(-1,-2);w.setGravity(Gravity.BOTTOM);
     w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
-    root.setTranslationY(m.dp(120));
-    root.animate().translationY(0).setDuration(250).setInterpolator(new DecelerateInterpolator());
+    if(old==null){
+      root.setTranslationY(m.dp(120));
+      root.animate().translationY(0).setDuration(250).setInterpolator(new DecelerateInterpolator());
+    }
     m.h.postDelayed(new Runnable(){public void run(){
-      if(d.isShowing()){if(yt&&got==null&&Ytdl.ready(page)){again.run();return;}paint.run();m.h.postDelayed(this,700);}
+      if(d.isShowing()&&root.getParent()!=null){if(yt&&got==null&&Ytdl.ready(page)){again.run();return;}paint.run();m.h.postDelayed(this,700);}
     }},700);
   }
 
-  private void options(View anchor,int sort,boolean hide,Runnable again){
+  private boolean config;
+  private ImageView action(int icon,String label,boolean on){
+    ImageView v=m.ibtn(icon,Main.P,()->{});
+    v.setPadding(m.dp(9),m.dp(9),m.dp(9),m.dp(9));v.setContentDescription(label);
+    v.setBackground(m.ripple(m.fill(on?Main.TONAL:Main.BG,20)));
+    return v;
+  }
+  private void sortMenu(View anchor,int sort,Runnable again){
     LinearLayout p=m.column();p.setPadding(0,m.dp(6),0,m.dp(6));p.setBackground(m.fill(Color.WHITE,20));p.setClipToOutline(true);
     PopupWindow w=new PopupWindow(p,m.dp(232),-2,true);
     w.setBackgroundDrawable(m.fill(Color.WHITE,20));w.setElevation(m.dp(8));
@@ -231,8 +257,6 @@ class Pages{
       int n=k;
       choice(p,sorts[k],k==sort,()->{w.dismiss();m.sp.edit().putInt("sort",n).apply();again.run();});
     }
-    m.line(p);
-    choice(p,"Hide < 1 MB",hide,()->{w.dismiss();m.sp.edit().putBoolean("hide",!hide).apply();again.run();});
     w.showAsDropDown(anchor,0,0,Gravity.END);
   }
   private void choice(LinearLayout p,String label,boolean on,Runnable click){
