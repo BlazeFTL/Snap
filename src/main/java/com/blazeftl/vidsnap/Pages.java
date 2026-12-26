@@ -345,7 +345,9 @@ class Pages{
   private void settings(Dialog d,int y){
     LinearLayout p=m.page(d,"Settings");
     ScrollView scroll=(ScrollView)p.getParent();
-    OneShotPreDrawListener.add(scroll,()->scroll.scrollTo(0,y));
+    scroll.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){
+      public boolean onPreDraw(){scroll.getViewTreeObserver().removeOnPreDrawListener(this);scroll.scrollTo(0,y);return true;}
+    });
     Runnable again=()->settings(d,scroll.getScrollY());
     themes(again,p);
     updates(d,again,p);
