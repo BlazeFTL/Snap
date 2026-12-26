@@ -41,8 +41,8 @@ class Ytdl{
   static YoutubeDLRequest request(Context c,String page,String ua)throws IOException{
     YoutubeDLRequest r=new YoutubeDLRequest(page);
     r.addOption("--no-playlist");
-    if(ua!=null)r.addOption("--user-agent",ua);
     String all=CookieManager.getInstance().getCookie(page),host=Uri.parse(page).getHost();
+    if(ua!=null&&(host==null||!host.endsWith("instagram.com")))r.addOption("--user-agent",ua);
     if(all!=null&&host!=null){
       String domain="."+host.replaceFirst("^(www|m)\\.","");
       StringBuilder b=new StringBuilder("# Netscape HTTP Cookie File\n");
@@ -68,7 +68,9 @@ class Ytdl{
         parse(new JSONObject(YoutubeDL.getInstance().execute(r).getOut()),page,ua,out);
       }catch(Exception e){
         String s=String.valueOf(e.getMessage()).trim();
-        ERRORS.put(page,s.substring(s.lastIndexOf('\n')+1));
+        s=s.substring(s.lastIndexOf('\n')+1);
+        if(s.contains("empty media response")||s.contains("impersonat"))s="Instagram blocked yt-dlp. Log in on this page, or play the video and use VidSnap.";
+        ERRORS.put(page,s);
       }
       CACHE.put(page,out);BUSY.remove(page);
     }).start();

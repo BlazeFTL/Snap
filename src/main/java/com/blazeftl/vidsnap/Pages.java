@@ -63,10 +63,11 @@ class Pages{
   void sheet(List<Media.Item> found,List<Media.Sub> subs,Media media,String title,String fixed){
     if(m.isFinishing()||found.isEmpty()&&(fixed!=null||!Ytdl.social(m.cur.url)))return;
     String page=m.cur.url,site=Ytdl.site(page);
-    boolean yt=fixed==null&&m.sp.getBoolean("ytdl_"+site,site.equals("meta")),hide=fixed==null&&m.sp.getBoolean("hide",false);
+    boolean pick=fixed==null&&m.sp.getBoolean("ytdl_"+site,site.equals("meta")),hide=fixed==null&&m.sp.getBoolean("hide",false);
     int sort=fixed==null?m.sp.getInt("sort",0):0;
-    List<Media.Item> got=yt?Ytdl.get(m,page,m.cur.ua):found;
-    List<Media.Item> items=Ytdl.arrange(got,sort,hide);
+    List<Media.Item> got=pick?Ytdl.get(m,page,m.cur.ua):found;
+    boolean fall=pick&&got!=null&&got.isEmpty()&&!found.isEmpty(),yt=pick&&!fall;
+    List<Media.Item> items=Ytdl.arrange(fall?found:got,sort,hide);
     Dialog d=new Dialog(m);d.requestWindowFeature(Window.FEATURE_NO_TITLE);
     LinearLayout root=m.column();
     GradientDrawable bg=m.fill(Main.BG,0);float r=m.dp(28);
@@ -136,7 +137,7 @@ class Pages{
       }
       if(items.isEmpty()){info.setText(!yt?"Nothing detected. Play the video first.":got==null?"Loading formats…":Ytdl.error(page));return;}
       Media.Item i=items.get(sel[0]);
-      info.setText(join(i.w>0?i.w+"×"+i.h:i.label(),size(i),time(i.secs),Uri.parse(i.url).getHost()));
+      info.setText(join(fall?"yt-dlp failed":null,i.w>0?i.w+"×"+i.h:i.label(),size(i),time(i.secs),Uri.parse(i.url).getHost()));
       suffix.setText("."+ext(i,fixed));
     };
     for(int k=0;k<items.size();k++){
