@@ -39,7 +39,8 @@ public class Main extends Activity {
   ImageView wipe,reload;ScrollView drop;LinearLayout dropList;
   final List<Tab> tabs=new ArrayList<>();
   final Handler h=new Handler(Looper.getMainLooper());
-  Tab cur;WebView trap;FrameLayout host;EditText bar;TextView count,badge;FrameLayout dl;Wave prog;int found;final Pages pages=new Pages(this);AdBlock ads;SharedPreferences sp;boolean asking;Runnable resumed;final Filters filters=new Filters(this);final Updater updater=new Updater(this);
+  Tab cur;WebView trap;FrameLayout host;EditText bar;TextView count,badge;FrameLayout dl;Wave prog;int found;final Pages pages=new Pages(this);AdBlock ads;SharedPreferences sp;boolean asking;Runnable resumed;final Filters filters=new Filters(this);final Updater updater=new Updater(this);final Engines engines=new Engines(this);
+  Runnable picked;
   final String bridge="_s"+Long.toHexString(new Random().nextLong());
   String startJs="";
 
@@ -103,7 +104,7 @@ public class Main extends Activity {
     FrameLayout mid=new FrameLayout(this);host=new FrameLayout(this);mid.addView(host,-1,-1);
     dl=new FrameLayout(this);dl.setClipChildren(false);mid.setClipChildren(false);dl.setVisibility(View.GONE);
     ImageView fab=img(R.drawable.ic_download,Color.WHITE);fab.setPadding(dp(18),dp(18),dp(18),dp(18));
-    fab.setBackground(ripple(accent(20)));fab.setElevation(dp(6));fab.setContentDescription("Download");fab.setOnClickListener(v->videos());
+    fab.setBackground(ripple(accent(20)));fab.setElevation(dp(6));fab.setContentDescription("Download");fab.setOnClickListener(v->videos());drag(fab);
     dl.addView(fab,new FrameLayout.LayoutParams(dp(64),dp(64),Gravity.BOTTOM|Gravity.START));
     badge=text("",12);badge.setTextColor(Color.WHITE);badge.setTypeface(null,1);badge.setGravity(Gravity.CENTER);
     badge.setMinWidth(dp(24));badge.setPadding(dp(5),0,dp(5),0);badge.setBackground(fill(0xffb3261e,12));badge.setElevation(dp(8));
@@ -126,6 +127,30 @@ public class Main extends Activity {
     root.addView(top);root.addView(prog,-1,dp(10));root.addView(status(false,null));root.addView(mid,new LinearLayout.LayoutParams(-1,0,1));
     setContentView(root);
   }
+  void drag(View fab){
+    int slop=ViewConfiguration.get(this).getScaledTouchSlop();
+    fab.setOnTouchListener(new View.OnTouchListener(){
+      float x,y,tx,ty;boolean moved;
+      public boolean onTouch(View v,MotionEvent e){
+        switch(e.getActionMasked()){
+          case MotionEvent.ACTION_DOWN:
+            x=e.getRawX();y=e.getRawY();tx=dl.getTranslationX();ty=dl.getTranslationY();moved=false;v.setPressed(true);break;
+          case MotionEvent.ACTION_MOVE:
+            float dx=e.getRawX()-x,dy=e.getRawY()-y;
+            if(!moved&&Math.hypot(dx,dy)<slop)break;
+            moved=true;v.setPressed(false);
+            View area=(View)dl.getParent();
+            dl.setTranslationX(Math.max(-dl.getLeft(),Math.min(area.getWidth()-dl.getRight(),tx+dx)));
+            dl.setTranslationY(Math.max(-dl.getTop(),Math.min(area.getHeight()-dl.getBottom(),ty+dy)));
+            break;
+          case MotionEvent.ACTION_UP:v.setPressed(false);if(!moved)v.performClick();break;
+          case MotionEvent.ACTION_CANCEL:v.setPressed(false);break;
+        }
+        return true;
+      }
+    });
+  }
+  void undrag(){dl.setTranslationX(0);dl.setTranslationY(0);}
   void retheme(){
     Accent.load(sp);host.removeAllViews();ui();select(cur);found=0;
     for(Tab t:tabs)if(t.url.equals(HOME))t.w.reload();
@@ -164,7 +189,7 @@ public class Main extends Activity {
     found=n;
     h.postDelayed(this,1000);
   }};
-  protected void onResume(){super.onResume();h.post(tick);if(resumed!=null)resumed.run();updater.auto();}
+  protected void onResume(){super.onResume();h.post(tick);if(resumed!=null)resumed.run();updater.auto();engines.auto();}
   protected void onPause(){super.onPause();h.removeCallbacks(tick);Preview.pause();savePins();}
 
   Tab newTab(String url){return newTab(url,false);}
@@ -215,7 +240,7 @@ public class Main extends Activity {
         if(r.isRedirect()||r.hasGesture()||t.url.startsWith("file:")||AdBlock.site(u).equals(AdBlock.site(t.url)))return false;
         popup(u);return true;
       }
-      public void onPageStarted(WebView v,String u,android.graphics.Bitmap icon){t.url=u;t.media.clear();showUrl(t);if(!early)v.evaluateJavascript(startJs,null);}
+      public void onPageStarted(WebView v,String u,android.graphics.Bitmap icon){if(t==cur)undrag();t.url=u;t.media.clear();showUrl(t);if(!early)v.evaluateJavascript(startJs,null);}
       public void onPageCommitVisible(WebView v,String u){if(t.desktop&&u.startsWith("http"))v.evaluateJavascript(WIDE,null);if(u.equals(HOME))v.evaluateJavascript(Accent.home(),null);}
       public void onPageFinished(WebView v,String u){
         if(t.desktop&&u.startsWith("http"))v.evaluateJavascript(WIDE,null);
@@ -323,7 +348,7 @@ public class Main extends Activity {
   }
   void select(Tab t){
     if(cur!=null&&cur!=t&&tabs.contains(cur))shot(cur);
-    cur=t;host.removeAllViews();host.addView(t.w,-1,-1);
+    cur=t;host.removeAllViews();host.addView(t.w,-1,-1);undrag();
     bar.clearFocus();showUrl(t);count.setText(""+tabs.size());prog.setVisibility(View.INVISIBLE);
   }
   void close(Tab t){
@@ -356,8 +381,10 @@ public class Main extends Activity {
   void popup(String u){
     String key=key(u);
     if(blocked(u))return;
-    if(has("allow",key)||u.startsWith("http")&&AdBlock.site(u).equals(AdBlock.site(cur.url))){open(u);return;}
+    boolean app=!u.matches("(?is)(https?|about|data|blob|javascript|file):.*");
+    if(!app&&(has("allow",key)||u.startsWith("http")&&AdBlock.site(u).equals(AdBlock.site(cur.url)))){open(u);return;}
     if(ads.blocks(u,cur.url,true)){toast("Blocked popup: "+key);return;}
+    if(app){appLink(u);return;}
     if(asking||isFinishing())return;
     asking=true;
     Dialog d=new Dialog(this);LinearLayout p=panel("Popup blocked");
@@ -369,6 +396,39 @@ public class Main extends Activity {
     row(g,R.drawable.ic_shield,"Always allow "+key,null,()->{d.dismiss();save("allow",key);open(u);});
     d.setOnDismissListener(x->asking=false);
     show(d,p);
+  }
+  void appLink(String u){
+    Intent i;
+    try{i=Intent.parseUri(u,Intent.URI_INTENT_SCHEME);}catch(Exception e){return;}
+    i.addCategory(Intent.CATEGORY_BROWSABLE);i.setComponent(null);i.setSelector(null);
+    String pkg=i.getPackage(),scheme=i.getScheme();
+    String id=pkg!=null?pkg:scheme==null?key(u):scheme.startsWith("http")?AdBlock.site(i.getDataString()):scheme;
+    if(has("stay",id)||asking||isFinishing())return;
+    asking=true;
+    String found=appName(i,pkg),app=found==null?"another app":found;
+    Dialog d=new Dialog(this);LinearLayout p=panel("Open "+app+"?");
+    p.addView(text("This page wants to leave VidSnap and open "+app+".",14));
+    LinearLayout g=group(p,null);
+    row(g,R.drawable.ic_forward,"Open app",null,()->{d.dismiss();open(u);});
+    row(g,R.drawable.ic_close,"Stay here",null,d::dismiss);
+    row(g,R.drawable.ic_block,"Never ask again","Always stay here for this app",()->{d.dismiss();save("stay",id);});
+    d.setOnDismissListener(x->asking=false);
+    show(d,p);
+  }
+  String appName(Intent i,String pkg){
+    PackageManager pm=getPackageManager();
+    try{
+      if(pkg==null){
+        android.content.pm.ResolveInfo r=pm.resolveActivity(i,PackageManager.MATCH_DEFAULT_ONLY);
+        if(r!=null&&!"android".equals(r.activityInfo.packageName))pkg=r.activityInfo.packageName;
+      }
+      if(pkg!=null)return pm.getApplicationLabel(pm.getApplicationInfo(pkg,0)).toString();
+    }catch(PackageManager.NameNotFoundException e){}
+    String host=i.getData()==null?null:i.getData().getHost();
+    if(host==null||!host.contains("."))return null;
+    String s=AdBlock.site("https://"+host);
+    int dot=s.indexOf('.');
+    return dot<1?null:Character.toUpperCase(s.charAt(0))+s.substring(1,dot);
   }
   void open(String u){
     if(u.startsWith("http")){newTab(u);return;}
@@ -445,12 +505,17 @@ public class Main extends Activity {
   }
   void rules(){
     Dialog d=screen();LinearLayout p=page(d,"Popup rules");
-    for(String k:new String[]{"block","allow"}){
-      boolean b=k.equals("block");LinearLayout g=group(p,b?"Blocked":"Allowed");
-      for(String v:get(k))row(g,b?R.drawable.ic_block:R.drawable.ic_check,v,null,()->{}).addView(ibtn(R.drawable.ic_delete,SUB,()->{
-        Set<String> s=get(k);s.remove(v);sp.edit().putStringSet(k,s).apply();d.dismiss();rules();
-      }));
-      if(g.getChildCount()==0)row(g,R.drawable.ic_shield,"No rules yet",b?"Use Always block on a popup":"Use Always allow on a popup",()->{});
+    for(String k:new String[]{"block","allow","stay"}){
+      boolean b=k.equals("block"),stay=k.equals("stay");
+      LinearLayout g=group(p,b?"Blocked":stay?"Apps never asked about":"Allowed");
+      for(String v:get(k)){
+        String label=v;
+        if(stay)try{label=getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(v,0)).toString();}catch(PackageManager.NameNotFoundException e){}
+        row(g,b||stay?R.drawable.ic_block:R.drawable.ic_check,label,null,()->{}).addView(ibtn(R.drawable.ic_delete,SUB,()->{
+          Set<String> s=get(k);s.remove(v);sp.edit().putStringSet(k,s).apply();d.dismiss();rules();
+        }));
+      }
+      if(g.getChildCount()==0)row(g,R.drawable.ic_shield,"No rules yet",b?"Use Always block on a popup":stay?"Use Never ask again on an app prompt":"Use Always allow on a popup",()->{});
     }
   }
   View status(boolean keep,Runnable done){
@@ -503,7 +568,18 @@ public class Main extends Activity {
     if(code==1)askFiles();
     resumed.run();
   }
+  void pickDir(Runnable done){
+    picked=done;
+    try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),9);}
+    catch(ActivityNotFoundException e){toast("No folder picker found");}
+  }
   protected void onActivityResult(int code,int result,Intent data){
+    if(code==9&&result==RESULT_OK&&data!=null&&data.getData()!=null){
+      Uri u=data.getData();
+      getContentResolver().takePersistableUriPermission(u,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+      sp.edit().putString("dir",u.toString()).apply();
+      if(picked!=null)picked.run();
+    }
     if(result==RESULT_OK&&data!=null&&(code==Filters.ADD||code==Filters.RELINK))filters.result(code,data);
   }
   void videos(){

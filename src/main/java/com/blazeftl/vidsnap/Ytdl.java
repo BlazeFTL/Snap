@@ -17,14 +17,27 @@ class Ytdl{
   static final Map<String,List<Media.Item>> CACHE=new ConcurrentHashMap<>();
   static final Map<String,String> ERRORS=new ConcurrentHashMap<>();
   static final Set<String> BUSY=ConcurrentHashMap.newKeySet();
-  private static boolean init;
+  static final Map<String,String> TITLES=new ConcurrentHashMap<>();
+  private static boolean init,tried;
 
   static synchronized void init(Context c)throws Exception{
     if(init)return;
     YoutubeDL.getInstance().init(c);
     FFmpeg.getInstance().init(c);
-    try{YoutubeDL.getInstance().updateYoutubeDL(c,YoutubeDL.UpdateChannel._STABLE);}catch(Exception e){}
     init=true;
+  }
+  static synchronized boolean update(Context c)throws Exception{
+    init(c);
+    Object s=YoutubeDL.getInstance().updateYoutubeDL(c,YoutubeDL.UpdateChannel._STABLE);
+    c.getSharedPreferences("p",0).edit().putLong("dlpLast",System.currentTimeMillis()).apply();
+    return "DONE".equals(String.valueOf(s));
+  }
+  static synchronized void fresh(Context c)throws Exception{
+    init(c);
+    if(!tried&&System.currentTimeMillis()-c.getSharedPreferences("p",0).getLong("dlpLast",0)>=Engines.WEEK){
+      tried=true;
+      try{update(c);}catch(Exception e){}
+    }
   }
   static String site(String u){
     if(u.matches("(?i)https?://([\\w-]+\\.)?(youtube\\.com|youtu\\.be)/.*"))return "yt";
@@ -62,7 +75,7 @@ class Ytdl{
     if(l==null&&BUSY.add(page))new Thread(()->{
       List<Media.Item> out=new ArrayList<>();
       try{
-        init(c);
+        fresh(c);
         YoutubeDLRequest r=request(c,page,ua);
         r.addOption("-J");
         parse(new JSONObject(YoutubeDL.getInstance().execute(r).getOut()),page,ua,out);
@@ -81,6 +94,8 @@ class Ytdl{
     JSONArray a=o.optJSONArray("formats");
     if(a==null)a=new JSONArray().put(o);
     double secs=o.optDouble("duration",0);
+    String title=o.optString("title").trim();
+    if(!title.isEmpty())TITLES.put(page,title);
     String sound=null;long soundSize=0;double rate=-1;
     for(int k=0;k<a.length();k++){
       JSONObject f=a.getJSONObject(k);
@@ -95,7 +110,7 @@ class Ytdl{
       i.only=only;i.w=f.optInt("width");i.h=f.optInt("height");i.secs=secs;
       i.ext=only?ext:"mp4";i.fmt=f.optString("format_id","best");
       if(!only&&mute&&sound!=null){i.fmt+="+bestaudio";i.audio=sound;if(i.size>0)i.size+=soundSize;}
-      if(i.h==0&&!only)i.name=f.optString("format_id");
+      if(i.h==0&&!only)i.name="Format "+f.optString("format_id","best");
       i.poster=o.optString("thumbnail",null);
       out.add(i);
     }
@@ -126,7 +141,7 @@ class Ytdl{
   static void download(Context c,Downloader.Job j)throws Exception{
     Task t=j.t;File dir=j.dir;
     t.phase="Preparing";
-    init(c);
+    fresh(c);
     YoutubeDLRequest r=request(c,t.url,t.ua);
     r.addOption("-f",t.ytdl);
     r.addOption("-o",dir.getPath()+"/yt.%(ext)s");

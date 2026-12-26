@@ -6,6 +6,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.text.InputType;
 import android.view.*;
 import android.view.animation.DecelerateInterpolator;
@@ -60,7 +61,8 @@ class Pages{
     LinearLayout.LayoutParams l=new LinearLayout.LayoutParams(0,h,1);l.leftMargin=m.dp(left);return l;
   }
 
-  void sheet(List<Media.Item> found,List<Media.Sub> subs,Media media,String title,String fixed){
+  void sheet(List<Media.Item> found,List<Media.Sub> subs,Media media,String title,String fixed){sheet(found,subs,media,title,fixed,null);}
+  private void sheet(List<Media.Item> found,List<Media.Sub> subs,Media media,String title,String fixed,String typed){
     if(m.isFinishing()||found.isEmpty()&&(fixed!=null||!Ytdl.social(m.cur.url)))return;
     String page=m.cur.url,site=Ytdl.site(page);
     boolean pick=fixed==null&&m.sp.getBoolean("ytdl_"+site,site.equals("meta")),hide=fixed==null&&m.sp.getBoolean("hide",false);
@@ -86,19 +88,25 @@ class Pages{
 
     LinearLayout body=m.column();
     body.addView(header("File name"));
-    LinearLayout nr=new LinearLayout(m);nr.setGravity(Gravity.CENTER_VERTICAL);nr.setBackground(m.box(16));
+    LinearLayout nr=new LinearLayout(m);nr.setGravity(Gravity.CENTER_VERTICAL);nr.setBackground(m.box(14));
     nr.setPadding(m.dp(14),0,m.dp(4),0);
     EditText in=new EditText(m);in.setSingleLine();in.setTextSize(15);in.setBackground(null);
-    in.setInputType(InputType.TYPE_CLASS_TEXT);in.setText(clean(title));
+    in.setInputType(InputType.TYPE_CLASS_TEXT);
+    String auto=clean(yt&&Ytdl.TITLES.containsKey(page)?Ytdl.TITLES.get(page):title);
+    in.setText(typed!=null?typed:auto);
     TextView suffix=muted("",14);
-    nr.addView(in,new LinearLayout.LayoutParams(0,m.dp(52),1));nr.addView(suffix);
-    nr.addView(m.ibtn(R.drawable.ic_edit,Main.P,()->{
+    nr.addView(in,new LinearLayout.LayoutParams(0,m.dp(40),1));nr.addView(suffix);
+    ImageView edit=m.ibtn(R.drawable.ic_edit,Main.P,()->{
       in.requestFocus();in.selectAll();
       m.getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(in,0);
-    }));
+    });
+    edit.setPadding(m.dp(10),m.dp(10),m.dp(10),m.dp(10));nr.addView(edit,m.dp(40),m.dp(40));
     body.addView(nr);
 
-    Runnable again=()->{d.dismiss();sheet(found,subs,media,in.getText().toString(),fixed);};
+    Runnable again=()->{
+      String now=in.getText().toString();
+      d.dismiss();sheet(found,subs,media,title,fixed,now.equals(auto)?null:now);
+    };
     if(fixed==null){
       LinearLayout eng=new LinearLayout(m);eng.setPadding(0,m.dp(12),0,0);
       eng.addView(pill(site.equals("yt")?"NewPipe":"VidSnap",!yt,()->{m.sp.edit().putBoolean("ytdl_"+site,false).apply();again.run();}),weight(m.dp(40),0));
@@ -315,7 +323,9 @@ class Pages{
     Dialog d=m.screen();LinearLayout p=m.page(d,"Settings");
     themes(d,p);
     updates(d,p);
+    engines(p);
     LinearLayout g=m.group(p,"Downloads");
+    location(g);
     slider(g,"Connections per download","conn",8,32);
     slider(g,"Simultaneous downloads","max",3,5);
     m.group(p,"Privacy").addView(adSwitch());
@@ -356,6 +366,39 @@ class Pages{
       every.addView(pill(names[k],days==m.sp.getInt("upEvery",7),()->{m.sp.edit().putInt("upEvery",days).apply();d.dismiss();settings();}),weight(m.dp(40),k==0?0:8));
     }
     every.setPadding(0,m.dp(8),0,0);g.addView(every);
+  }
+  static TextView subtitle(LinearLayout row){return (TextView)((LinearLayout)row.getChildAt(1)).getChildAt(1);}
+  String ytSub(){
+    if(Engines.ytBusy)return "Updating…";
+    String v=com.yausername.youtubedl_android.YoutubeDL.getInstance().version(m);
+    return v==null?"Bundled version":"Version "+v;
+  }
+  String npeSub(){
+    String cur=m.getString(R.string.npe),last=m.sp.getString("npeVer","");
+    return last.isEmpty()||last.equals(cur)?cur+" · tap to check":last+" is out, installed "+cur+". Ships with the next app update.";
+  }
+  void engines(LinearLayout p){
+    LinearLayout g=m.group(p,"Engines (checked weekly)");
+    LinearLayout y=m.row(g,R.drawable.ic_reload,"Update yt-dlp",ytSub(),()->{});
+    TextView ys=subtitle(y);
+    y.setOnClickListener(v->{ys.setText("Updating…");m.engines.ytdl(true,()->ys.setText(ytSub()));});
+    LinearLayout n=m.row(g,R.drawable.ic_info,"NewPipeExtractor",npeSub(),()->{});
+    TextView ns=subtitle(n);
+    n.setOnClickListener(v->{ns.setText("Checking…");m.engines.extractor(true,()->ns.setText(npeSub()));});
+  }
+  String folder(){
+    String d=m.sp.getString("dir",null);
+    if(d==null)return "Internal storage/Download";
+    String[] p=DocumentsContract.getTreeDocumentId(Uri.parse(d)).split(":",2);
+    return (p[0].equals("primary")?"Internal storage":p[0])+(p.length>1&&!p[1].isEmpty()?"/"+p[1]:"");
+  }
+  void location(LinearLayout g){
+    LinearLayout r=m.row(g,R.drawable.ic_folder,"Download location",folder(),()->{});
+    ((LinearLayout.LayoutParams)r.getLayoutParams()).bottomMargin=m.dp(8);
+    TextView s=subtitle(r);
+    r.setOnClickListener(v->m.pickDir(()->s.setText(folder())));
+    ImageView reset=m.ibtn(R.drawable.ic_reset,Main.SUB,()->{m.sp.edit().remove("dir").apply();s.setText(folder());});
+    reset.setContentDescription("Reset to Download");r.addView(reset);
   }
   void confirm(String title,String message,Runnable go){
     new AlertDialog.Builder(m).setTitle(title).setMessage(message)

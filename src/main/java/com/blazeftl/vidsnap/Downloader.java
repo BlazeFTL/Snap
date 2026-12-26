@@ -5,6 +5,7 @@ import android.content.*;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.*;
+import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import org.json.JSONObject;
 import java.io.*;
@@ -36,7 +37,12 @@ public class Downloader extends Service{
     Task.save();send(c,"pump");
   }
   static void delete(Context c,String u){
-    if(u!=null)try{c.getContentResolver().delete(Uri.parse(u),null,null);}catch(Exception e){}
+    if(u==null)return;
+    try{
+      Uri x=Uri.parse(u);
+      if("media".equals(x.getAuthority()))c.getContentResolver().delete(x,null,null);
+      else DocumentsContract.deleteDocument(c.getContentResolver(),x);
+    }catch(Exception e){}
   }
 
   public IBinder onBind(Intent i){return null;}
@@ -317,21 +323,31 @@ public class Downloader extends Service{
     }
     Uri publish(File f,String file,String mime)throws IOException{
       ContentResolver cr=getContentResolver();
+      String dir=getSharedPreferences("p",0).getString("dir",null);
       ContentValues v=new ContentValues();
-      v.put(MediaStore.MediaColumns.DISPLAY_NAME,file);
-      v.put(MediaStore.MediaColumns.MIME_TYPE,mime);
-      v.put(MediaStore.MediaColumns.IS_PENDING,1);
-      Uri u=cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
-      if(u==null)throw new IOException("Cannot create file");
+      Uri u=null;
+      if(dir==null){
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME,file);
+        v.put(MediaStore.MediaColumns.MIME_TYPE,mime);
+        v.put(MediaStore.MediaColumns.IS_PENDING,1);
+        u=cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
+      }else try{
+        Uri tree=Uri.parse(dir);
+        u=DocumentsContract.createDocument(cr,DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree)),mime,file);
+      }catch(Exception e){}
+      if(u==null)throw new IOException(dir==null?"Cannot create file":"Download folder unavailable. Choose it again in Settings.");
       boolean ok=false;
       try{
         try(InputStream in=new FileInputStream(f);OutputStream o=cr.openOutputStream(u)){
           byte[] b=new byte[262144];
           for(int n;(n=in.read(b))>0;){check();o.write(b,0,n);}
         }
-        v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);
-        cr.update(u,v,null,null);ok=true;
-      }finally{if(!ok)cr.delete(u,null,null);}
+        if(dir==null){
+          v=new ContentValues();v.put(MediaStore.MediaColumns.IS_PENDING,0);
+          cr.update(u,v,null,null);
+        }
+        ok=true;
+      }finally{if(!ok)delete(Downloader.this,u.toString());}
       return u;
     }
     void subtitles()throws Exception{

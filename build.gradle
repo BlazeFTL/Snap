@@ -1,4 +1,5 @@
 plugins { id 'com.android.application' version '8.5.2' }
+def npe = 'v0.26.5'
 def appVersion = file('version.txt').text.trim()
 def (major, minor, patch) = appVersion.tokenize('.')*.toInteger()
 def shrink = (project.findProperty('shrink') ?: 'true').toString().toBoolean()
@@ -9,6 +10,7 @@ android {
   defaultConfig {
     applicationId 'com.blazeftl.vidsnap'; minSdk 29; targetSdk 34
     versionCode major * 100 + minor * 10 + patch; versionName appVersion
+    resValue 'string', 'npe', npe
     if (shrink) resConfigs 'en'
   }
   splits { abi { enable true; reset(); include(*abis); universalApk abis.size() > 1 } }
@@ -32,7 +34,7 @@ dependencies {
   implementation 'androidx.media3:media3-exoplayer-hls:1.4.1'
   implementation 'androidx.media3:media3-exoplayer-dash:1.4.1'
   implementation 'androidx.media3:media3-ui:1.4.1'
-  implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.26.5'
+  implementation "com.github.teamnewpipe:NewPipeExtractor:$npe"
   implementation 'io.github.junkfood02.youtubedl-android:library:0.18.1'
   implementation 'io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1'
   coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
